@@ -309,7 +309,7 @@ const en = {
   deploySettingsIntro:
     "How deployments show in the issues: in which stage, as which service.",
   deployInactive: "Inactive",
-  deployNotYet: "Not deployed yet",
+  deployMoreStages: "More deployment stages",
   deployActive: "Active",
   openApp: "Open app",
   deployBehind: "{behind} runs an older version than {ahead}",
@@ -637,7 +637,7 @@ export const t = translator({
     deploySettingsIntro:
       "Wie Deployments in den Issues erscheinen: in welcher Stufe, als welcher Dienst.",
     deployInactive: "Inaktiv",
-    deployNotYet: "Noch nicht deployt",
+    deployMoreStages: "Weitere Deployment-Stufen",
     deployActive: "Aktiv",
     openApp: "App öffnen",
     deployBehind: "{behind} läuft eine ältere Version als {ahead}",

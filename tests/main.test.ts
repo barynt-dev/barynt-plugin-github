@@ -551,6 +551,55 @@ describe("the GitHub plugin", () => {
     expect(await folds("pull-requests")).toEqual([true, true, false]);
   });
 
+  it("shows three deployment stage cards and lists the remaining stages below", async () => {
+    const root = document.createElement("div");
+    const at = "2026-11-20T10:00:00Z";
+    const host = createTestHost({
+      root,
+      context: {
+        slot: { kind: "issuePanel", id: "development" },
+        issueId: "i-1",
+      },
+      handlers: {
+        "issueData.list": () => ({
+          "i-1": ["production", "pr-42", "test", "staging"].map(
+            (environment) => ({
+              key: `deployment:${environment}`,
+              updatedAt: at,
+              value: {
+                kind: "deployment",
+                repo: "acme/web",
+                environment,
+                production: environment === "production",
+                state: "success",
+                ref: "main",
+                sha: "abc",
+                url: null,
+                at,
+              },
+            }),
+          ),
+        }),
+      },
+    });
+    const { unload } = await loadPlugin(GitHub, host);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const layouts = [...root.querySelectorAll(".bui-pipeline")];
+      expect(layouts).toHaveLength(2);
+      expect(layouts[0].hasAttribute("data-layout")).toBe(false);
+      expect(layouts[1].getAttribute("data-layout")).toBe("list");
+      const labels = (layout: Element) =>
+        [...layout.querySelectorAll(".bui-station-label")].map(
+          (label) => label.textContent,
+        );
+      expect(labels(layouts[0])).toEqual(["Preview", "Test", "Staging"]);
+      expect(labels(layouts[1])).toEqual(["Production"]);
+    } finally {
+      await unload();
+    }
+  });
+
   it("draws where it runs as stops, and opens one's window", async () => {
     const deploy = {
       kind: "deployment",
@@ -583,7 +632,7 @@ describe("the GitHub plugin", () => {
       "issueData.list": () => ({
         "i-1": [{ key: "d", value: deploy, updatedAt: deploy.at }],
       }),
-      // The repository deploys to production too — not reached yet.
+      // The repository also deploys to production, but this issue has no deployment there.
       "net.fetch": ((params: { url: string }) => {
         const run = params.url.match(/\/actions\/runs\/(\d+)$/)?.[1];
         const content = run
@@ -614,29 +663,20 @@ describe("the GitHub plugin", () => {
     });
     await loadPlugin(GitHub, host);
     await new Promise((r) => setTimeout(r, 0));
-    expect(
-      root.querySelector('.bui-pipeline[data-layout="list"]'),
-    ).not.toBeNull();
+    expect(root.querySelector('.bui-pipeline[data-layout="list"]')).toBeNull();
     const stops = [...root.querySelectorAll(".bui-station")];
     expect(
       stops.map((s) => s.querySelector(".bui-station-label")?.textContent),
-    ).toEqual(["Staging", "Production"]);
-    expect(stops.map((s) => (s as HTMLElement).dataset.state)).toEqual([
-      "success",
-      "pending",
-    ]);
+    ).toEqual(["Staging"]);
+    expect(stops[0].getAttribute("data-state")).toBe("success");
     expect(
       stops[0].querySelector("a.bui-station-link")?.getAttribute("href"),
     ).toBe("https://staging.acme.dev/");
-    expect(stops[0].querySelector(".bui-station-link")?.textContent).toBe(
-      "Open app",
-    );
+    expect(
+      stops[0].querySelector(".bui-station-link")?.getAttribute("aria-label"),
+    ).toBe("Open app");
     expect(stops[0].querySelector(".bui-station-meta")?.textContent).toContain(
       "Updated",
-    );
-    expect(stops[1].querySelector("button, a")).toBeNull();
-    expect(stops[1].querySelector(".bui-station-status")?.textContent).toBe(
-      "Not deployed yet",
     );
     (stops[0].querySelector("button") as HTMLButtonElement).click();
     expect(host.openedModals).toEqual([

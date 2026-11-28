@@ -321,40 +321,21 @@ export interface Station {
   stage: Stage | { id: typeof OTHER; name: string };
   /** What's deployed there, newest first. */
   deployments: (Deployment & { placed: Placed })[];
-  /** Known in the repository, not reached by this issue yet. */
-  reached: boolean;
 }
 
-/** The issue's deployments by stage, in the project's order — a stage
- *  only when something's there, or it's one the repository deploys to
- *  (`expected`, from its recent deployments). */
+/** The issue's populated stages in their configured order. */
 export function stations(
   deployments: Deployment[],
   config: DeployConfig,
-  expected: { environment: string; production: boolean }[] = [],
 ): Station[] {
   const placed = deployments
     .map((d) => ({ ...d, placed: place(d, config) }))
     .filter((d) => !d.placed.hidden)
     .sort((a, b) => b.at.localeCompare(a.at));
-  const wanted = new Set(
-    expected
-      .map((e) => place(e, config))
-      .filter((p) => !p.hidden && p.by !== "none")
-      .map((p) => p.stage),
-  );
   const all = [...config.stages, { id: OTHER, name: t("stageOther") } as const];
-  // Not reached yet: only stages after the first it reached — what's
-  // still ahead, not a preview it skipped.
-  const first = all.findIndex((stage) =>
-    placed.some((d) => d.placed.stage === stage.id),
-  );
-  return all.flatMap((stage, i): Station[] => {
+  return all.flatMap((stage) => {
     const here = placed.filter((d) => d.placed.stage === stage.id);
-    if (here.length) return [{ stage, deployments: here, reached: true }];
-    return wanted.has(stage.id) && stage.id !== OTHER && first >= 0 && i > first
-      ? [{ stage, deployments: [], reached: false }]
-      : [];
+    return here.length ? [{ stage, deployments: here }] : [];
   });
 }
 

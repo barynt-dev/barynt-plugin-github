@@ -41,7 +41,6 @@ import {
   jobLog,
   logDownloadUrl,
   pendingDeployments,
-  recentEnvironments,
   rerunFailed,
   rerunWorkflow,
   reviewDeployments,
@@ -85,6 +84,7 @@ export interface StageView {
 
 const FOLD_SERVICES = "fold:services";
 const FOLD_DEPLOY = "fold:deployments";
+const DEPLOYMENT_CARDS = 3;
 /** How often a running job is asked again (ms). */
 const POLL_MS = 5000;
 
@@ -149,13 +149,6 @@ function deploymentUpdate(at: string): string {
 function stop(station: Station, open: Open): PipelineStation {
   const { stage } = station;
   const icon = ICON[stage.id] ?? ("rocket" as const);
-  if (!station.reached)
-    return {
-      label: stage.name,
-      icon,
-      state: "pending",
-      status: t("deployNotYet"),
-    };
   const parts = partsOf(station);
   const state = worst(parts.map((p) => p.state));
   const newest = station.deployments[0];
@@ -211,16 +204,6 @@ function stop(station: Station, open: Open): PipelineStation {
   };
 }
 
-/** The environments the issue's repositories deploy to — for stops it
- *  hasn't reached yet. Empty when GitHub doesn't answer. */
-async function expectedOf(api: Api, deployments: Deployment[]) {
-  const repos = [...new Set(deployments.map((d) => d.repo))].slice(0, 3);
-  const found = await Promise.all(
-    repos.map((repo) => recentEnvironments(api, repo).catch(() => [])),
-  );
-  return found.flat();
-}
-
 /** The panel's part: its head, the stops — or, by service, a matrix —
  *  and a line for what needs someone: an approval, a failure. `redraw`
  *  draws the panel again (after switching to the matrix). */
@@ -232,11 +215,8 @@ export async function deploymentParts(
   redraw: () => void = () => {},
 ): Promise<HTMLElement[]> {
   if (deployments.length === 0) return [];
-  const [config, expected] = await Promise.all([
-    configOf(api),
-    expectedOf(api, deployments),
-  ]);
-  const list = stations(deployments, config, expected);
+  const config = await configOf(api);
+  const list = stations(deployments, config);
   const visible = list.flatMap((s) => s.deployments);
   if (list.length === 0) return [];
 
@@ -247,15 +227,25 @@ export async function deploymentParts(
     (await api.storage.personal
       .get<boolean>(FOLD_SERVICES)
       .catch(() => null)) === true;
-  parts.push(
-    byService
-      ? matrix(list, services, open)
-      : pipeline({
-          stations: list.map((s) => stop(s, open)),
-          label: t("deployments"),
+  if (byService) {
+    parts.push(matrix(list, services, open));
+  } else {
+    const stops = list.map((stage) => stop(stage, open));
+    parts.push(
+      pipeline({
+        stations: stops.slice(0, DEPLOYMENT_CARDS),
+        label: t("deployments"),
+      }),
+    );
+    if (stops.length > DEPLOYMENT_CARDS)
+      parts.push(
+        pipeline({
+          stations: stops.slice(DEPLOYMENT_CARDS),
+          label: t("deployMoreStages"),
           layout: "list",
         }),
-  );
+      );
+  }
   if (services.length > 1)
     parts.push(
       button({
@@ -393,7 +383,7 @@ const STATE_ICON = {
 
 /** Services down, stages across: each cell the service's newest there. */
 function matrix(list: Station[], services: string[], open: Open): HTMLElement {
-  const columns = list.filter((s) => s.reached && s.stage.id !== OTHER);
+  const columns = list.filter((s) => s.stage.id !== OTHER);
   return table({
     caption: t("deployments"),
     columns: [

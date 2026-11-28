@@ -118,7 +118,7 @@ function deploymentParts(
   config: DeployConfig,
 ): RowPart[] {
   const reached = stations(deployments, config).filter(
-    (s) => s.reached && s.stage.id !== OTHER,
+    (s) => s.stage.id !== OTHER,
   );
   if (reached.length === 0) return [];
   const states = reached.map((s) => worst(partsOf(s).map((p) => p.state)));

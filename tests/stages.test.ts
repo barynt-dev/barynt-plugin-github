@@ -136,18 +136,13 @@ describe("placing an environment", () => {
 });
 
 describe("the stops of the line", () => {
-  it("only stages it reached — and ones the repository deploys to", () => {
+  it("includes only stages with deployments", () => {
     const config = readConfig(undefined);
     const list = stations(
       [deploy("staging"), deploy("pr-41"), deploy("pr-42")],
       config,
-      [{ environment: "production", production: true }],
     );
-    expect(list.map((s) => [s.stage.id, s.reached])).toEqual([
-      ["preview", true],
-      ["staging", true],
-      ["production", false],
-    ]);
+    expect(list.map((s) => s.stage.id)).toEqual(["preview", "staging"]);
     // Previews are each their own part.
     expect(partsOf(list[0])).toHaveLength(2);
   });
