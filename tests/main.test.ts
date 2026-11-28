@@ -233,24 +233,11 @@ describe("the GitHub plugin", () => {
       expect(
         jobRow?.querySelector(".bui-badge[data-tone=success]")?.textContent,
       ).toBe("Passed");
-      expect(root.querySelectorAll(".bui-nav-item")).toHaveLength(2);
+      const group = root.querySelector("details");
+      expect(group?.open).toBe(true);
       expect(
-        root.querySelector(".bui-nav-item[data-tone=danger]"),
-      ).not.toBeNull();
-      press("Test · 2 jobs");
-      await settle();
-      expect(root.textContent).not.toContain("Build job");
-      expect(root.textContent).toContain("Test (Firefox)");
-      expect(host.openedModals).toHaveLength(0);
-      press("Test (Chrome)");
-      await settle();
-      expect(root.textContent).toContain("Full log");
-      host.back?.();
-      await settle();
-      expect(root.textContent).toContain("Test (Firefox)");
-      host.back?.();
-      await settle();
-      expect(root.textContent).toContain("CI run");
+        group?.querySelector("summary .bui-badge")?.getAttribute("data-tone"),
+      ).toBe("danger");
       press("Build job");
       await settle();
       const step = root.querySelector(".bui-logstep");

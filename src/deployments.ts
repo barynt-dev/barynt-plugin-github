@@ -1,5 +1,6 @@
 import type { DownloadFile, ModalOptions, Plugin } from "@barynt/plugin-sdk";
 import {
+  accordion,
   badge,
   button,
   checkbox,
@@ -896,7 +897,8 @@ function stepIcon(step: StepState) {
           : ("circle-dashed" as const);
 }
 
-/** The run's job overview or one group's jobs. Refreshes while jobs are active. */
+/** The run's jobs, grouped, the done groups folded; asked again while
+ *  one runs. A click on a job shows its log. */
 export async function jobsBox(
   api: Api,
   el: HTMLElement,
@@ -906,17 +908,12 @@ export async function jobsBox(
   back: () => void,
   slot: HTMLElement,
   host: WindowHost,
-  groupName?: string,
 ): Promise<void> {
   // Jobs the run skipped (`if:` false) aren't part of it.
-  const allJobs = (await runJobs(api, d.repo, runId))?.filter(
+  const jobs = (await runJobs(api, d.repo, runId))?.filter(
     (j) => j.conclusion !== "skipped",
   );
   if (!slot.isConnected) return;
-  const jobs =
-    groupName === undefined
-      ? allJobs
-      : groupJobs(allJobs ?? []).find(({ name }) => name === groupName)?.jobs;
   if (!jobs) {
     slot.replaceChildren(
       text({ text: t("jobsUnavailable"), tone: "subtle", size: "sm" }),
@@ -940,58 +937,37 @@ export async function jobsBox(
       onClick: () => void renderLog(api, el, d, job, back, host),
     };
   };
-  const items =
-    groupName !== undefined
-      ? jobs.map(jobItem)
-      : groupJobs(jobs).map(({ name, jobs }) => {
-          if (jobs.length === 1) return jobItem(jobs[0]);
-          const representative =
-            jobStates
-              .map((state) => jobs.find((job) => jobState(job) === state))
-              .find((job) => job !== undefined) ?? jobs[0];
-          const look = jobLook(representative);
-          const openGroup = () => {
-            const groupSlot = stack(skeleton({ lines: 3 }));
-            groupSlot.style.gap = "0.75rem";
-            backTo(host, back);
-            el.replaceChildren(groupSlot);
-            void jobsBox(
-              api,
-              el,
-              d,
-              runId,
-              false,
-              openGroup,
-              groupSlot,
-              host,
-              name,
-            );
-          };
-          return {
-            label: `${name} · ${t("jobCount", { count: jobs.length })}`,
-            icon: stepIcon(
-              jobStep(representative.status, representative.conclusion),
-            ),
-            tone: look.tone === "neutral" ? undefined : look.tone,
-            trailing: badge(look),
-            meta: "",
-            onClick: openGroup,
-          };
-        });
+  const groups = groupJobs(jobs);
+  const singles = groups.filter((group) => group.jobs.length === 1);
+  const grouped = groups.filter((group) => group.jobs.length > 1);
+  const items = grouped.map(({ name, jobs }) => {
+    const state =
+      jobStates.find((state) => jobs.some((job) => jobState(job) === state)) ??
+      "neutral";
+    return {
+      title: `${name} · ${t("jobCount", { count: jobs.length })}`,
+      trailing: badge(jobStatusLook(state)),
+      content: navList({ items: jobs.map(jobItem) }),
+      open: state !== "success" && state !== "cancelled" && state !== "neutral",
+    };
+  });
   slot.replaceChildren(
     sectionHeader({
       size: "sm",
-      title: groupName ?? t("jobs"),
+      title: t("jobs"),
       icon: "terminal",
       meta: t("jobsDone", { done: doneCount, all: jobs.length }),
     }),
-    navList({ items }),
+    ...(singles.length
+      ? [navList({ items: singles.map(({ jobs }) => jobItem(jobs[0])) })]
+      : []),
+    ...(items.length ? [accordion({ items })] : []),
   );
   // Still running: ask again.
   if (jobs.some((j) => j.status !== "completed"))
     setTimeout(() => {
       if (slot.isConnected)
-        void jobsBox(api, el, d, runId, false, back, slot, host, groupName);
+        void jobsBox(api, el, d, runId, false, back, slot, host);
     }, POLL_MS);
 }
 
