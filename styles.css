@@ -1,32 +1,61 @@
-/* The GitHub plugin's frames. Barynt's tokens, so it fits light and dark. */
-
-.gh-review-header,
-.gh-review-file-heading {
+/* The GitHub plugin's frames, using Barynt's design tokens. */
+.gh-review {
+  /* The iframe sizes itself to its contents, so use a content height here. */
+  --gh-review-pane-height: 25rem;
+}
+.gh-review .gh-review-header,
+.gh-review .gh-review-file-heading {
   justify-content: space-between;
+  column-gap: var(--barynt-space-4);
 }
-.gh-review-file-heading > h4 {
-  min-width: 0;
-  overflow-wrap: anywhere;
+.gh-review .gh-review-actions,
+.gh-review .gh-review-file-tools {
+  gap: var(--barynt-space-3);
 }
-.gh-review-columns {
-  display: grid;
-  grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr);
-  align-items: start;
-  gap: var(--barynt-space-4);
-}
-.gh-review-list {
+.gh-review-external {
+  display: inline-flex;
+  align-items: center;
   gap: var(--barynt-space-1);
-  max-height: 56vh;
+  font-size: var(--barynt-font-size-xs);
+}
+.gh-review .gh-review-sidebar {
+  gap: var(--barynt-space-2);
+  padding: var(--barynt-space-2);
+  border: 1px solid var(--barynt-color-border);
+  border-radius: var(--barynt-radius-md);
+  background: var(--barynt-color-surface-sunken);
+}
+.gh-review-filter {
+  position: relative;
+}
+.gh-review-filter .bui-input {
+  padding-inline-start: 2rem;
+}
+.gh-review-filter > .bui-icon {
+  position: absolute;
+  inset-inline-start: var(--barynt-space-2);
+  inset-block-start: 50%;
+  translate: 0 -50%;
+  color: var(--barynt-color-text-subtle);
+  pointer-events: none;
+}
+.gh-review .gh-review-list {
+  gap: 2px;
+  max-height: var(--gh-review-pane-height);
   overflow: auto;
-  padding: var(--barynt-space-1);
+  overscroll-behavior: contain;
+}
+.gh-review-list > .bui-button {
+  align-self: center;
+  margin: var(--barynt-space-2) 0;
 }
 .gh-review-file {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--barynt-space-2);
   text-align: start;
-  padding: var(--barynt-space-2);
+  padding: 4px var(--barynt-space-2);
+  min-height: 2.25rem;
   border: 1px solid transparent;
   border-radius: var(--barynt-radius-sm);
   color: var(--barynt-color-text);
@@ -38,35 +67,71 @@
   background: var(--barynt-color-surface-hovered);
 }
 .gh-review-file[aria-pressed="true"] {
-  background: var(--barynt-color-primary-subtle);
-  border-color: var(--barynt-color-primary);
+  background: color-mix(in srgb, var(--barynt-color-primary) 10%, transparent);
+  border-color: color-mix(
+    in srgb,
+    var(--barynt-color-primary) 45%,
+    var(--barynt-color-border)
+  );
+}
+.gh-review-file:focus-visible {
+  outline: 2px solid var(--barynt-color-focus);
+  outline-offset: -2px;
+}
+.gh-review-file-icon {
+  flex: none;
+  color: var(--barynt-color-text-subtle);
+}
+.gh-review-file[data-status="added"] .gh-review-file-icon {
+  color: var(--barynt-color-success);
+}
+.gh-review-file[data-status="removed"] .gh-review-file-icon {
+  color: var(--barynt-color-danger);
+}
+.gh-review-file[data-status="modified"] .gh-review-file-icon {
+  color: var(--barynt-color-info);
 }
 .gh-review-file > .bui-diff {
   flex: none;
-  font-size: var(--barynt-font-size-xs);
+  font-size: var(--barynt-font-size-xxs);
+  gap: var(--barynt-space-1);
 }
 .gh-review-path {
   min-width: 0;
-  gap: 0;
+  flex: 1;
+  display: grid;
+  line-height: 1.25;
 }
 .gh-review-path .bui-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.gh-review-file-name {
-  font-weight: 600;
+.gh-review .gh-review-detail {
+  gap: var(--barynt-space-2);
+}
+.gh-review .bui-code-diff {
+  max-height: var(--gh-review-pane-height);
+  overscroll-behavior: contain;
+}
+.gh-review-file-heading {
+  min-height: 2.5rem;
+}
+.gh-review-file-heading h4,
+.gh-review-identity .bui-text {
+  overflow-wrap: anywhere;
+}
+.gh-review .gh-review-identity {
+  gap: var(--barynt-space-1);
 }
 .gh-review .bui-stack:empty {
   display: none;
 }
-.gh-review .gh-review-line-action {
-  position: sticky;
-  inset-inline-end: 0;
+.gh-review .bui-button.gh-review-line-action {
   min-width: 1.5rem;
-  min-height: 1.5rem;
+  min-height: 0;
   width: 1.5rem;
-  height: 1.5rem;
+  height: 1.25rem;
   margin-inline-start: var(--barynt-space-1);
   color: var(--barynt-color-primary);
 }
@@ -78,17 +143,18 @@
     opacity: 1;
   }
 }
-.gh-review-submit {
+.gh-review .gh-review-submit {
+  max-width: 42rem;
   border: 1px solid var(--barynt-color-border);
   border-radius: var(--barynt-radius-md);
-  padding: var(--barynt-space-2) var(--barynt-space-3);
+  padding: var(--barynt-space-3);
+  background: var(--barynt-color-surface-raised);
 }
-.gh-review-submit > summary {
-  cursor: pointer;
-  font-weight: 600;
+.gh-review-submit[hidden] {
+  display: none;
 }
-.gh-review-submit[open] > summary {
-  margin-bottom: var(--barynt-space-3);
+.gh-review-submit-actions {
+  justify-content: flex-end;
 }
 .gh-review-notes > .bui-stack {
   border: 1px solid var(--barynt-color-border);
@@ -100,11 +166,22 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-@media (max-width: 42rem) {
-  .gh-review-columns {
-    grid-template-columns: minmax(0, 1fr);
+@media (max-width: 44rem) {
+  .gh-review {
+    --gh-review-pane-height: 17rem;
   }
-  .gh-review-list {
-    max-height: 12rem;
+  .gh-review .gh-review-list {
+    max-height: 8rem;
+  }
+}
+
+@media (max-width: 30rem) {
+  .gh-review-external {
+    justify-content: center;
+    min-inline-size: 2rem;
+    min-block-size: 2rem;
+  }
+  .gh-review-external > span {
+    display: none;
   }
 }

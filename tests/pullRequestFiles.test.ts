@@ -57,17 +57,17 @@ function view() {
         } else if (url.pathname.endsWith("/files")) {
           data = [
             {
+              filename: "asset.png",
+              status: "added",
+              additions: 0,
+              deletions: 0,
+            },
+            {
               filename: "src/change.ts",
               status: "modified",
               additions: 1,
               deletions: 2,
               patch,
-            },
-            {
-              filename: "asset.png",
-              status: "added",
-              additions: 0,
-              deletions: 0,
             },
           ];
         } else if (url.pathname.endsWith("/comments")) {
@@ -129,6 +129,19 @@ it("shows split diffs, filters files and sends inline drafts with a personal rev
   await settle();
   expect(root.textContent).toContain("2 changed files");
   expect(
+    root
+      .querySelector(".bui-split-pane .bui-code-diff")
+      ?.getAttribute("aria-label"),
+  ).toBe("src/change.ts");
+  expect(
+    root
+      .querySelector(".gh-review-file[aria-pressed=true]")
+      ?.getAttribute("title"),
+  ).toBe("src/change.ts");
+  expect(
+    root.querySelector(".gh-review-file[data-status=added] .bui-diff"),
+  ).toBeNull();
+  expect(
     root.querySelector(".bui-code-diff-annotation")?.textContent,
   ).toContain("Existing comment");
   byText("Split")?.click();
@@ -156,8 +169,8 @@ it("shows split diffs, filters files and sends inline drafts with a personal rev
   root.querySelector<HTMLButtonElement>(".gh-review-file")?.click();
   expect(root.textContent).toContain("GitHub has no text diff for this file");
 
-  const review = root.querySelector<HTMLDetailsElement>(".gh-review-submit");
-  if (review) review.open = true;
+  byText("Submit review")?.click();
+  const review = root.querySelector(".gh-review-submit");
   const summary = review?.querySelector("textarea");
   if (summary) {
     summary.value = "One clarification";
@@ -190,8 +203,8 @@ it("shows split diffs, filters files and sends inline drafts with a personal rev
 it("preserves the review when the PR changes before submission", async () => {
   const { root, byText, writes, changeHead } = view();
   await settle();
-  const review = root.querySelector<HTMLDetailsElement>(".gh-review-submit");
-  if (review) review.open = true;
+  byText("Submit review")?.click();
+  const review = root.querySelector(".gh-review-submit");
   const select = review?.querySelector("select");
   if (select) {
     select.value = "APPROVE";

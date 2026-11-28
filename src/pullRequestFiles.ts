@@ -1,10 +1,12 @@
 import { BaryntError, type Plugin } from "@barynt/plugin-sdk";
 import {
+  badge,
   button,
   codeDiff,
   type DiffLine,
   diffStat,
   heading,
+  icon,
   link,
   notice,
   parseUnifiedDiff,
@@ -12,6 +14,7 @@ import {
   segmentedControl,
   select,
   skeleton,
+  splitPane,
   stack,
   text,
   textArea,
@@ -37,10 +40,10 @@ type Draft = {
 };
 
 const fileStatus = {
-  added: "reviewAdded",
-  modified: "reviewModified",
-  removed: "reviewRemoved",
-  renamed: "reviewRenamed",
+  added: { label: "reviewAdded", icon: "plus", tone: "success" },
+  modified: { label: "reviewModified", icon: "pencil", tone: "info" },
+  removed: { label: "reviewRemoved", icon: "minus", tone: "danger" },
+  renamed: { label: "reviewRenamed", icon: "arrow-right", tone: "neutral" },
 } as const;
 
 export function pullRequestFiles(
@@ -109,7 +112,10 @@ function renderFiles(
         ]
       : []),
   ];
-  let selected = files[0];
+  let selected =
+    files.find((file) => file.status === "modified" && file.patch) ??
+    files.find((file) => file.patch) ??
+    files[0];
   let split = false;
   let page = 1;
   let more = first.more;
@@ -130,9 +136,13 @@ function renderFiles(
   detail.classList.add("gh-review-detail");
   const filter = textField({
     label: t("reviewFileFilter"),
+    hideLabel: true,
+    placeholder: t("reviewFileFilter"),
     type: "search",
     onInput: () => drawList(),
   });
+  filter.el.classList.add("gh-review-filter");
+  filter.el.append(icon("search", { size: 15 }));
   const outcome = select({
     label: t("reviewOutcome"),
     options: eventChoices,
@@ -151,12 +161,33 @@ function renderFiles(
   });
   const draftCount = text({ text: "", tone: "subtle", size: "sm" });
   draftCount.setAttribute("aria-live", "polite");
-  const review = document.createElement("details");
-  review.className = "gh-review-submit";
-  const reviewTitle = document.createElement("summary");
-  reviewTitle.textContent = t("reviewFinish");
-  const reviewBody = stack(outcome.el, summary.el, row(send));
-  review.append(reviewTitle, reviewBody);
+  const review = stack(outcome.el, summary.el);
+  review.classList.add("gh-review-submit");
+  review.id = "gh-review-form";
+  review.hidden = true;
+  const reviewToggle = button({
+    label: t("reviewFinish"),
+    icon: "message-square",
+    size: "sm",
+    onClick: () => toggleReview(review.hidden === true),
+  });
+  reviewToggle.setAttribute("aria-expanded", "false");
+  reviewToggle.setAttribute("aria-controls", review.id);
+  const closeReview = button({
+    label: t("reviewCancel"),
+    variant: "ghost",
+    onClick: () => toggleReview(false),
+  });
+  const submitActions = row(closeReview, send);
+  submitActions.classList.add("gh-review-submit-actions");
+  review.append(submitActions);
+
+  function toggleReview(open: boolean) {
+    review.hidden = !open;
+    reviewToggle.setAttribute("aria-expanded", String(open));
+    if (open) outcome.focus();
+    else reviewToggle.focus();
+  }
 
   function updateSubmit() {
     send.disabled =
@@ -208,7 +239,7 @@ function renderFiles(
       }
       drafts.clear();
       summary.value = "";
-      review.open = false;
+      toggleReview(false);
       drawFile();
       status.replaceChildren(
         notice({ text: t("reviewSent"), tone: "success" }),
@@ -245,21 +276,31 @@ function renderFiles(
       item.className = "gh-review-file";
       item.title = file.filename;
       item.setAttribute("aria-pressed", String(file === selected));
-      const name = text({
-        text: file.filename.split("/").at(-1) ?? file.filename,
-        size: "sm",
-      });
-      name.classList.add("gh-review-file-name");
-      const folder = file.filename.slice(0, file.filename.lastIndexOf("/") + 1);
-      const path = stack(
-        name,
-        ...(folder ? [text({ text: folder, tone: "subtle", size: "xs" })] : []),
-      );
-      path.classList.add("gh-review-path");
-      item.append(
-        path,
-        diffStat({ added: file.additions, removed: file.deletions }),
-      );
+      const { name, folder } = filePath(file.filename);
+      const state = fileStatus[file.status as keyof typeof fileStatus];
+      const mark = icon(state?.icon ?? "file", { size: 14 });
+      mark.classList.add("gh-review-file-icon");
+      const label = document.createElement("span");
+      label.className = "gh-review-path";
+      label.append(text({ text: name, inline: true, weight: "medium" }));
+      if (folder)
+        label.append(
+          text({
+            text: folder,
+            inline: true,
+            tone: "subtle",
+            size: "xs",
+          }),
+        );
+      if (state) {
+        item.dataset.status = file.status;
+        item.setAttribute("aria-label", `${file.filename} · ${t(state.label)}`);
+      }
+      item.append(mark, label);
+      if (file.additions || file.deletions)
+        item.append(
+          diffStat({ added: file.additions, removed: file.deletions }),
+        );
       item.onclick = () => {
         selected = file;
         drawFile();
@@ -342,6 +383,7 @@ function renderFiles(
     updateSubmit();
     const mode = segmentedControl({
       label: t("reviewDiffLayout"),
+      hideLabel: true,
       options: [
         { value: "unified", label: t("reviewUnified") },
         { value: "split", label: t("reviewSplit") },
@@ -353,13 +395,34 @@ function renderFiles(
         detail.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
       },
     });
-    const header = row(
-      heading({ text: file.filename, level: 4 }),
-      diffStat({ added: file.additions, removed: file.deletions }),
+    const hunks = file.patch ? parseUnifiedDiff(file.patch) : [];
+    const { name, folder } = filePath(file.filename);
+    const state = fileStatus[file.status as keyof typeof fileStatus];
+    const title = row(
+      heading({ text: name, level: 4 }),
+      state && badge({ text: t(state.label), tone: state.tone }),
     );
+    title.title = file.filename;
+    const identity = stack(
+      title,
+      file.previous_filename
+        ? text({
+            text: t("reviewPreviousPath", { path: file.previous_filename }),
+            tone: "subtle",
+            size: "xs",
+          })
+        : folder && text({ text: folder, tone: "subtle", size: "xs" }),
+    );
+    identity.classList.add("gh-review-identity");
+    const tools = row(
+      (file.additions > 0 || file.deletions > 0) &&
+        diffStat({ added: file.additions, removed: file.deletions }),
+      hunks.length > 0 && mode.el,
+    );
+    tools.classList.add("gh-review-file-tools");
+    const header = row(identity, tools);
     header.classList.add("gh-review-file-heading");
     const editor = stack();
-    const hunks = file.patch ? parseUnifiedDiff(file.patch) : [];
     const diff = hunks.length
       ? codeDiff({
           label: file.filename,
@@ -483,8 +546,15 @@ function renderFiles(
             return notes;
           },
         })
-      : notice({ text: t("reviewNoPatch"), tone: "info", action: external() });
-    const statusKey = fileStatus[file.status as keyof typeof fileStatus];
+      : notice({
+          text: t(
+            file.status === "renamed" && !file.additions && !file.deletions
+              ? "reviewOnlyRenamed"
+              : "reviewNoPatch",
+          ),
+          tone: "info",
+          action: external(),
+        });
     const changes = hunks
       .flatMap((hunk) => hunk.lines)
       .reduce(
@@ -494,14 +564,7 @@ function renderFiles(
       );
     detail.replaceChildren(
       header,
-      text({
-        text: [statusKey ? t(statusKey) : undefined, file.previous_filename]
-          .filter(Boolean)
-          .join(" · "),
-        tone: "subtle",
-        size: "sm",
-      }),
-      ...(hunks.length ? [mode.el, editor] : []),
+      editor,
       ...(hunks.length && changes < file.additions + file.deletions
         ? [
             notice({
@@ -563,21 +626,31 @@ function renderFiles(
   drawFile();
   updateSubmit();
   if (files.length) void loadComments();
+  const ghLink = external();
+  ghLink.classList.add("gh-review-external");
+  const ghLabel = document.createElement("span");
+  ghLabel.textContent = t("reviewFilesOnGitHub");
+  ghLink.setAttribute("aria-label", ghLabel.textContent);
+  ghLink.title = ghLabel.textContent;
+  ghLink.replaceChildren(icon("external-link", { size: 14 }), ghLabel);
+  const actions = row(ghLink, ...(mayReview ? [draftCount, reviewToggle] : []));
+  actions.classList.add("gh-review-actions");
   const header = row(
     text({
       text: t("reviewFileCount", { count: revision.changed_files }),
       weight: "semibold",
     }),
-    external(),
+    actions,
   );
   header.classList.add("gh-review-header");
-  const columns = row(stack(filter.el, list), detail);
-  columns.classList.add("gh-review-columns");
+  const sidebar = stack(filter.el, list);
+  sidebar.classList.add("gh-review-sidebar");
+  const columns = splitPane({ sidebar, content: detail });
   return stack(
     header,
     status,
     commentStatus,
-    ...(mayReview ? [draftCount, review] : []),
+    ...(mayReview ? [review] : []),
     columns,
     ...(revision.changed_files > 3000
       ? [
@@ -589,6 +662,11 @@ function renderFiles(
         ]
       : []),
   );
+}
+
+function filePath(path: string) {
+  const boundary = path.lastIndexOf("/") + 1;
+  return { name: path.slice(boundary), folder: path.slice(0, boundary) };
 }
 
 function anchor(line: DiffLine, side: "old" | "new") {
