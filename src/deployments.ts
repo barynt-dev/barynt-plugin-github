@@ -1290,7 +1290,7 @@ export async function renderWorkflowLogs(
   back: () => void,
   host: WindowHost,
 ): Promise<void> {
-  backTo(host, back, "full");
+  backTo(host, back, "xl");
   const label = t("workflowLogs");
   const download = downloadRunLogs(api, repo, runId);
   const rawLogs: { title: string; text: string }[] = [];
@@ -1539,7 +1539,7 @@ export async function renderLog(
   host: WindowHost,
 ): Promise<void> {
   const state = jobStep(job.status, job.conclusion);
-  backTo(host, back, "full");
+  backTo(host, back, "xl");
   const headSlot = stack(jobHead(job, d));
   const logSlot = stack(skeleton({ lines: 4 }));
   const body = stack(headSlot, logSlot);
@@ -1575,10 +1575,10 @@ export async function renderLog(
             host,
             () => {
               el.replaceChildren(body);
-              backTo(host, back, "full");
+              backTo(host, back, "xl");
               fullLog.focus();
             },
-            "full",
+            "xl",
           );
         },
       });

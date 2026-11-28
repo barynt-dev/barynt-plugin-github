@@ -426,7 +426,7 @@ describe("the GitHub plugin", () => {
       ).toBe(false);
       press("Entire run log");
       await settle();
-      expect(host.modalSizeOverride).toBe("full");
+      expect(host.modalSizeOverride).toBe("xl");
       const runLogs = root.querySelectorAll("details.bui-logstep[open]");
       expect(runLogs).toHaveLength(3);
       expect(runLogs[0].querySelector('[role="log"]')?.textContent).toContain(
@@ -451,7 +451,7 @@ describe("the GitHub plugin", () => {
       press("Build job");
       await settle();
       expect(runLink()?.textContent).toBe("#12");
-      expect(host.modalSizeOverride).toBe("full");
+      expect(host.modalSizeOverride).toBe("xl");
       const workflowFile = root.querySelector('a[href$="/build.yml"]');
       expect(workflowFile?.textContent).toBe("build.yml");
       expect(workflowFile?.getAttribute("href")).toBe(
