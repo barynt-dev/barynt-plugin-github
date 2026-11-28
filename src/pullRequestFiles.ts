@@ -50,6 +50,12 @@ import {
   fileExtension,
   reviewFileTree,
 } from "./reviewFileTree";
+import {
+  fileReference,
+  type LineRange,
+  type ReferenceSide,
+  reviewReferenceControl,
+} from "./reviewReferences";
 import { ago, formatDateTime } from "./time";
 
 type Api = Plugin["api"];
@@ -401,6 +407,7 @@ function renderFiles(
   let templates: Awaited<ReturnType<typeof pullReviewTemplates>> | undefined;
   let loadingTemplates = false;
   let insertingTemplate = false;
+  let insertingReference = false;
   const templateFeedback = stack();
   templateFeedback.setAttribute("aria-live", "polite");
   const templateMenu = menuButton({
@@ -417,13 +424,25 @@ function renderFiles(
   });
   templateMenu.classList.add("gh-review-template-menu");
   templateMenu.hidden = true;
+  const references = reviewReferenceControl({
+    files: () => files,
+    current: () => selected,
+    hasMore: () => more,
+    loadMore: () => loadPages(false),
+    resolve: resolveReference,
+    onInsert: (value) => summary.insert(value),
+    onBusy: (busy) => {
+      insertingReference = busy;
+      updateSubmit();
+    },
+  });
   const summary = markdownEditor({
     label: t("reviewSummary"),
     placeholder: t("reviewSummaryPlaceholder"),
     hint: t("reviewSummaryHint"),
     baseUrl,
     rows: 4,
-    actions: [templateMenu],
+    actions: [references.trigger, templateMenu],
     onInput: () => updateSubmit(),
   });
   const reviewProgress = text({ text: "", tone: "subtle", size: "xs" });
@@ -502,12 +521,14 @@ function renderFiles(
   }
   const review = dialog({
     title: t("reviewFinish"),
+    size: "wide",
     content: [
       stack(
         reviewProgress,
         reviewDrafts,
         outcome.el,
         summary.el,
+        references.panel,
         templateFeedback,
         reviewFeedback,
       ),
@@ -521,6 +542,7 @@ function renderFiles(
       send,
     ],
     onClose: () => {
+      references.close();
       reviewToggle.focus();
       const draft = draftToEdit;
       if (!draft) return;
@@ -557,12 +579,14 @@ function renderFiles(
     send.disabled =
       sending ||
       insertingTemplate ||
+      insertingReference ||
       Boolean(lineEditor) ||
       outdated ||
       (outcome.value !== "APPROVE" && !summary.value.trim());
     summary.disabled = sending;
     outcome.disabled = sending;
     templateMenu.disabled = sending || insertingTemplate;
+    references.disable(sending || insertingTemplate);
     draftCount.textContent = drafts.size
       ? t("reviewDrafts", { count: drafts.size })
       : "";
@@ -1004,6 +1028,34 @@ function renderFiles(
     return JSON.stringify([path, line, side]);
   }
 
+  function oldRevision() {
+    baseSource ??= pullReviewBase(api, repo, revision).catch((error) => {
+      baseSource = undefined;
+      throw error;
+    });
+    return baseSource;
+  }
+
+  async function resolveReference(
+    file: PullRequestFile,
+    side: ReferenceSide,
+    lines?: LineRange,
+  ) {
+    return side === "old"
+      ? fileReference(
+          repo,
+          await oldRevision(),
+          file.previous_filename ?? file.filename,
+          lines,
+        )
+      : fileReference(
+          revision.head.repo?.full_name ?? repo,
+          revision.head.sha,
+          file.filename,
+          lines,
+        );
+  }
+
   function fileSource(file: PullRequestFile, side: "old" | "new") {
     const key = `${side}:${file.filename}`;
     let request = sourceCache.get(key);
@@ -1016,15 +1068,11 @@ function renderFiles(
             file.filename,
             revision.head.sha,
           );
-        baseSource ??= pullReviewBase(api, repo, revision).catch((error) => {
-          baseSource = undefined;
-          throw error;
-        });
         return pullReviewSource(
           api,
           repo,
           file.previous_filename ?? file.filename,
-          await baseSource,
+          await oldRevision(),
         );
       })().catch((error) => {
         sourceCache.delete(key);
@@ -1232,6 +1280,38 @@ function renderFiles(
                             field.select(edit.from, edit.to);
                           },
                         });
+                      const linkFeedback = stack();
+                      linkFeedback.classList.add(
+                        "gh-review-reference-feedback",
+                      );
+                      linkFeedback.setAttribute("aria-live", "polite");
+                      const linkLine = button({
+                        label: t("reviewReferenceCurrentLine"),
+                        icon: "link",
+                        iconOnly: true,
+                        size: "sm",
+                        variant: "ghost",
+                        onClick: async () => {
+                          linkLine.disabled = true;
+                          linkFeedback.replaceChildren();
+                          try {
+                            const value = await resolveReference(file, side, {
+                              from: number,
+                              to: number,
+                            });
+                            if (field.el.isConnected) field.insert(value);
+                          } catch {
+                            linkFeedback.replaceChildren(
+                              notice({
+                                text: t("reviewReferenceFailed"),
+                                tone: "warning",
+                              }),
+                            );
+                          } finally {
+                            linkLine.disabled = false;
+                          }
+                        },
+                      });
                       const field = markdownEditor({
                         label,
                         hideLabel: true,
@@ -1239,7 +1319,8 @@ function renderFiles(
                         baseUrl,
                         value: previous?.body ?? "",
                         rows: 4,
-                        actions: [tagMenu, suggestion],
+                        formatting: "compact",
+                        actions: [tagMenu, suggestion, linkLine],
                         onInput: updateDraftControls,
                       });
                       updateDraftControls();
@@ -1270,7 +1351,9 @@ function renderFiles(
                       lineEditor = popover({
                         anchor: action,
                         label,
-                        content: [stack(location, field.el, actions)],
+                        content: [
+                          stack(location, field.el, linkFeedback, actions),
+                        ],
                         onClose: () => {
                           lineEditor = undefined;
                           updateSubmit();

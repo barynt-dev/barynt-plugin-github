@@ -624,3 +624,68 @@ function chooseOutcome(
   input.dispatchEvent(new win.Event("change") as unknown as Event);
   return input;
 }
+
+it("formats review text and links a renamed file's previous Markdown lines", async () => {
+  const { byText } = view(true);
+  await settle();
+  byText("Submit review")?.click();
+  const review = document.querySelector<HTMLDialogElement>("dialog[open]");
+  if (!review) throw new Error("Missing review dialog");
+  expect(review.dataset.size).toBe("wide");
+  const area = review.querySelector("textarea");
+  if (!area) throw new Error("Missing Markdown field");
+  area.value = "Check ";
+  area.setSelectionRange(0, 5);
+  review.querySelector<HTMLButtonElement>('button[aria-label="Bold"]')?.click();
+  expect(area.value).toBe("**Check** ");
+  area.setSelectionRange(area.value.length, area.value.length);
+  byText("Link code", review)?.click();
+  byText("Choose file", review)?.click();
+  const renamed = [
+    ...review.querySelectorAll<HTMLElement>('[role="option"]'),
+  ].find((item) => item.textContent === "docs/guides/setup.md");
+  renamed?.click();
+  const side = review.querySelector<HTMLSelectElement>(
+    ".gh-review-reference-panel select",
+  );
+  if (!side) throw new Error("Missing version picker");
+  side.value = "old";
+  const lines = review.querySelector<HTMLInputElement>(
+    '.gh-review-reference-panel input[placeholder="12–18"]',
+  );
+  if (!lines) throw new Error("Missing line range");
+  lines.value = "18-12";
+  lines.dispatchEvent(new win.Event("input") as unknown as Event);
+  expect(byText("Insert reference", review)?.disabled).toBe(true);
+  lines.value = "12-18";
+  lines.dispatchEvent(new win.Event("input") as unknown as Event);
+  byText("Insert reference", review)?.click();
+  await settle();
+  const href =
+    "https://github.com/acme/web/blob/merge-base/docs/notes/setup.md?plain=1#L12-L18";
+  expect(area.value).toBe(`**Check** [docs/notes/setup.md:12–18](<${href}>)`);
+  byText("Preview", review)?.click();
+  expect(review.querySelector(".bui-markdown a")?.getAttribute("href")).toBe(
+    href,
+  );
+});
+
+it("inserts a permalink to the current line directly from its comment editor", async () => {
+  const { root } = view();
+  await settle();
+  root
+    .querySelector<HTMLButtonElement>(
+      '.bui-code-diff-added [aria-label="Comment on line 10"]',
+    )
+    ?.click();
+  const editor = root.querySelector(".bui-popover");
+  editor
+    ?.querySelector<HTMLButtonElement>('button[aria-label="Link this line"]')
+    ?.click();
+  await settle();
+  const result = editor?.querySelector("textarea")?.value;
+  expect(result).toContain(
+    "https://github.com/acme/web/blob/head-before/src/change.ts#L10",
+  );
+  expect(result).toContain("[src/change.ts:10]");
+});
