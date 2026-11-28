@@ -88,19 +88,63 @@ export async function pullReviewBase(
   return result.data.merge_base_commit.sha;
 }
 
+function contentsPath(repo: string, path: string, sha: string): string {
+  const segments = (value: string) =>
+    value.split("/").map(encodeURIComponent).join("/");
+  return `/repos/${segments(repo)}/contents/${segments(path)}?ref=${encodeURIComponent(sha)}`;
+}
+
+export async function pullReviewTemplates(api: Api, repo: string, sha: string) {
+  type Entry = { name: string; type: string };
+  async function directory(path: string): Promise<Entry[]> {
+    const { status, data } = await github<Entry[]>(
+      api,
+      contentsPath(repo, path, sha),
+    );
+    if (status !== 200 || !Array.isArray(data)) return [];
+    return data;
+  }
+  const root = ".github";
+  const dir = `${root}/REVIEW_TEMPLATE`;
+  const entries = await directory(root);
+  const templates = entries.some(
+    (entry) => entry.type === "file" && entry.name === "REVIEW_TEMPLATE.md",
+  )
+    ? [{ path: `${root}/REVIEW_TEMPLATE.md`, name: "REVIEW_TEMPLATE" }]
+    : [];
+  if (
+    entries.some(
+      (entry) => entry.type === "dir" && entry.name === "REVIEW_TEMPLATE",
+    )
+  ) {
+    const files = await directory(dir);
+    for (const file of files
+      .filter(
+        (entry) => entry.type === "file" && /^[^/\\]+\.md$/i.test(entry.name),
+      )
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .slice(0, 20)) {
+      templates.push({
+        path: `${dir}/${file.name}`,
+        name: file.name.replace(/\.md$/i, ""),
+      });
+    }
+  }
+  return templates;
+}
+
 export async function pullReviewSource(
   api: Api,
   repo: string,
   path: string,
   sha: string,
 ): Promise<string> {
-  const filename = path.split("/").map(encodeURIComponent).join("/");
   const { status, data } = await github<{
     type?: string;
     size?: number;
     encoding?: string;
     content?: string;
-  }>(api, `/repos/${repo}/contents/${filename}?ref=${encodeURIComponent(sha)}`);
+  }>(api, contentsPath(repo, path, sha));
   if (status !== 200 || data?.type !== "file")
     throw new Error(t("reviewSourceFailed"));
   if ((data.size ?? 0) > 256 * 1024 || data.encoding === "none")

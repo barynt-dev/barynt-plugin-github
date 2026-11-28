@@ -12,6 +12,8 @@ import {
   heading,
   icon,
   link,
+  markdown,
+  markdownEditor,
   menuButton,
   navigationGroup,
   notice,
@@ -24,7 +26,6 @@ import {
   splitPane,
   stack,
   text,
-  textArea,
   textField,
 } from "@barynt/plugin-sdk/ui";
 import type { PullRequest } from "./entries";
@@ -33,6 +34,7 @@ import {
   pullReviewBase,
   pullReviewPage,
   pullReviewSource,
+  pullReviewTemplates,
   type ReviewComment,
   type ReviewEvent,
   reviewRevision,
@@ -123,6 +125,7 @@ function renderFiles(
   progress: { key: string; paths: string[] },
 ): HTMLElement {
   const { repo, number } = pr;
+  const baseUrl = `https://github.com/${repo}/pull/${number}`;
   const files = [...first.items];
   const comments = new Map<string, ReviewComment[]>();
   const drafts = new Map<string, Draft>();
@@ -380,8 +383,9 @@ function renderFiles(
         },
       })),
   });
-  const summary = textArea({
+  const summary = markdownEditor({
     label: t("reviewSummary"),
+    baseUrl,
     rows: 4,
     onInput: () => updateSubmit(),
   });
@@ -394,10 +398,67 @@ function renderFiles(
   draftCount.setAttribute("aria-live", "polite");
   const reviewFeedback = stack();
   reviewFeedback.setAttribute("aria-live", "polite");
-  const outcomeField = row(outcome);
+  let templates: Awaited<ReturnType<typeof pullReviewTemplates>> | undefined;
+  let loadingTemplates = false;
+  let insertingTemplate = false;
+  const templateFeedback = stack();
+  templateFeedback.setAttribute("aria-live", "polite");
+  const templateMenu = menuButton({
+    label: t("reviewTemplates"),
+    text: t("reviewTemplates"),
+    items: () =>
+      (templates ?? []).map(({ path, name }) => ({
+        label:
+          path === ".github/REVIEW_TEMPLATE.md"
+            ? t("reviewTemplateDefault")
+            : name,
+        onClick: () => void insertTemplate(path),
+      })),
+  });
+  templateMenu.classList.add("gh-review-template-menu");
+  templateMenu.hidden = true;
+  const outcomeField = row(outcome, templateMenu);
+
+  async function loadTemplates() {
+    if (loadingTemplates || templates) return;
+    loadingTemplates = true;
+    try {
+      templates = await pullReviewTemplates(api, repo, revision.base.sha);
+      templateMenu.hidden = templates.length === 0;
+    } catch {
+      // An unavailable list must not prevent writing a review.
+    } finally {
+      loadingTemplates = false;
+    }
+  }
+
+  async function insertTemplate(path: string) {
+    if (sending || insertingTemplate) return;
+    insertingTemplate = true;
+    updateSubmit();
+    templateFeedback.replaceChildren();
+    try {
+      const template = (
+        await pullReviewSource(api, repo, path, revision.base.sha)
+      ).trim();
+      const current = summary.value.trimEnd();
+      if (template && !current.includes(template))
+        summary.value = current ? `${current}\n\n${template}` : template;
+      if (review.el.open) summary.focus();
+    } catch {
+      templateFeedback.replaceChildren(
+        notice({ text: t("reviewTemplateFailed"), tone: "warning" }),
+      );
+    } finally {
+      insertingTemplate = false;
+      updateSubmit();
+    }
+  }
   const review = dialog({
     title: t("reviewFinish"),
-    content: [stack(outcomeField, summary.el, reviewFeedback)],
+    content: [
+      stack(outcomeField, summary.el, templateFeedback, reviewFeedback),
+    ],
     actions: [
       button({
         label: t("reviewCancel"),
@@ -415,6 +476,7 @@ function renderFiles(
     onClick: () => {
       if (review.el.open) return;
       review.open();
+      void loadTemplates();
       if (!outcome.disabled) outcome.focus();
     },
   });
@@ -428,11 +490,13 @@ function renderFiles(
   function updateSubmit() {
     send.disabled =
       sending ||
+      insertingTemplate ||
       Boolean(lineEditor) ||
       outdated ||
       (reviewEvent !== "APPROVE" && !summary.value.trim());
     summary.disabled = sending;
     outcome.disabled = sending;
+    templateMenu.disabled = sending || insertingTemplate;
     draftCount.textContent = drafts.size
       ? t("reviewDrafts", { count: drafts.size })
       : "";
@@ -472,6 +536,7 @@ function renderFiles(
       }
       drafts.clear();
       summary.value = "";
+      templateFeedback.replaceChildren();
       reviewEvent = "COMMENT";
       outcome.setText(t("reviewComment"));
       if (review.el.open) review.close();
@@ -1036,20 +1101,23 @@ function renderFiles(
                         action.getAttribute("aria-expanded") === "true";
                       lineEditor?.close();
                       if (alreadyOpen) return;
-                      const field = textArea({
+                      const field = markdownEditor({
                         label,
+                        baseUrl,
                         value: previous?.body ?? "",
                         rows: 3,
-                        onInput: () => {
-                          save.disabled = !field.value.trim();
-                        },
+                        onInput: () => updateDraftControls(),
                       });
                       const save = button({
                         label: t("reviewSaveDraft"),
                         size: "sm",
                         variant: "primary",
                         onClick: () => {
-                          if (sending || outdated || !field.value.trim())
+                          if (
+                            sending ||
+                            outdated ||
+                            !draftContent(field.value).trim()
+                          )
                             return;
                           drafts.set(key, {
                             path: file.filename,
@@ -1060,7 +1128,76 @@ function renderFiles(
                           drawFile({ scroll: diff.scrollTop, focus: true });
                         },
                       });
-                      save.disabled = !field.value.trim();
+                      const tagMenu = menuButton({
+                        label: t("reviewTag"),
+                        text: t("reviewTagNone"),
+                        items: () =>
+                          commentTags.map(({ prefix, label }) => ({
+                            label: t(label),
+                            selected: prefix === draftTag(field.value),
+                            onClick: () => {
+                              const body = draftContent(field.value);
+                              field.value = prefix
+                                ? `**${prefix}:** ${body}`
+                                : body;
+                              updateDraftControls();
+                              field.select(
+                                field.value.length,
+                                field.value.length,
+                              );
+                            },
+                          })),
+                      });
+                      function updateDraftControls() {
+                        const tag = commentTags.find(
+                          ({ prefix }) => prefix === draftTag(field.value),
+                        );
+                        tagMenu.setText(t(tag?.label ?? "reviewTagNone"));
+                        save.disabled = !draftContent(field.value).trim();
+                      }
+                      updateDraftControls();
+                      const writingTools = row(
+                        tagMenu,
+                        address.side === "RIGHT" &&
+                          button({
+                            label: t("reviewSuggestCode"),
+                            icon: "pencil",
+                            size: "sm",
+                            variant: "ghost",
+                            onClick: () => {
+                              const existing =
+                                /^(`{3,})suggestion\r?\n([\s\S]*?)\r?\n\1$/m.exec(
+                                  field.value,
+                                );
+                              if (existing) {
+                                const start =
+                                  existing.index +
+                                  existing[0].indexOf("\n") +
+                                  1;
+                                field.select(start, start + existing[2].length);
+                                return;
+                              }
+                              const fence = "`".repeat(
+                                Math.max(
+                                  3,
+                                  ...Array.from(
+                                    line.text.matchAll(/`+/g),
+                                    (match) => match[0].length + 1,
+                                  ),
+                                ),
+                              );
+                              const current = field.value.trimEnd();
+                              const before = current ? `${current}\n\n` : "";
+                              const opening = `${before}${fence}suggestion\n`;
+                              field.value = `${opening}${line.text}\n${fence}`;
+                              updateDraftControls();
+                              field.select(
+                                opening.length,
+                                opening.length + line.text.length,
+                              );
+                            },
+                          }),
+                      );
                       const actions = row(
                         button({
                           label: t("reviewCancel"),
@@ -1074,7 +1211,7 @@ function renderFiles(
                       lineEditor = popover({
                         anchor: action,
                         label,
-                        content: [stack(field.el, actions)],
+                        content: [stack(writingTools, field.el, actions)],
                         onClose: () => {
                           lineEditor = undefined;
                           updateSubmit();
@@ -1104,7 +1241,7 @@ function renderFiles(
                       text: comment.user?.login ?? t("reviewComment"),
                       href: comment.html_url,
                     }),
-                    commentText(comment.body),
+                    markdown({ text: comment.body, baseUrl }),
                   ),
                 ),
               );
@@ -1113,7 +1250,7 @@ function renderFiles(
                 notes.append(
                   stack(
                     text({ text: t("reviewDraft"), weight: "semibold" }),
-                    commentText(draft.body),
+                    markdown({ text: draft.body, baseUrl }),
                     button({
                       label: t("reviewRemoveDraft"),
                       size: "sm",
@@ -1341,8 +1478,15 @@ function anchor(line: DiffLine, side: "old" | "new") {
     : { line: line.newLine, side: "RIGHT" as const };
 }
 
-function commentText(body: string) {
-  const message = text({ text: body, size: "sm" });
-  message.classList.add("gh-review-message");
-  return message;
-}
+const commentTags = [
+  { prefix: "", label: "reviewTagNone" },
+  { prefix: "issue", label: "reviewTagIssue" },
+  { prefix: "question", label: "reviewTagQuestion" },
+  { prefix: "suggestion", label: "reviewTagSuggestion" },
+  { prefix: "nitpick", label: "reviewTagNitpick" },
+  { prefix: "praise", label: "reviewTagPraise" },
+] as const;
+
+const tagPattern = /^\*\*(issue|question|suggestion|nitpick|praise):\*\* ?/;
+const draftTag = (body: string) => tagPattern.exec(body)?.[1] ?? "";
+const draftContent = (body: string) => body.replace(tagPattern, "");

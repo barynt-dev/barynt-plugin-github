@@ -11,6 +11,7 @@ import {
   diffStat,
   link,
   list,
+  markdown,
   notice,
   row,
   type StepState,
@@ -86,7 +87,13 @@ export async function reviews(api: Api, pr: PullRequest): Promise<HTMLElement> {
         ...(state === "changes_requested" && {
           status: { text: t("changesRequested"), tone: "warning" as const },
         }),
-        ...(said?.login === login && { text: said.text }),
+        ...(said?.login === login && {
+          text: said.text,
+          expandedContent: markdown({
+            text: said.text,
+            baseUrl: `https://github.com/${pr.repo}/pull/${pr.number}`,
+          }),
+        }),
       });
     };
     const notes = latest.map((r) => note(r.login, r.state));

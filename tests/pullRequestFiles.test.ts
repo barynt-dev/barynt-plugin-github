@@ -43,6 +43,7 @@ function view(
   let head = "head-before";
   let submitted = 0;
   const writes: unknown[] = [];
+  const templateRefs: (string | null)[] = [];
   const progressWrites: unknown[] = [];
   const host = createTestHost({
     handlers: {
@@ -65,6 +66,22 @@ function view(
           data = {};
         } else if (url.pathname.includes("/compare/")) {
           data = { merge_base_commit: { sha: "merge-base" } };
+        } else if (url.pathname.endsWith("/contents/.github")) {
+          templateRefs.push(url.searchParams.get("ref"));
+          data = [
+            { type: "file", name: "REVIEW_TEMPLATE.md" },
+            { type: "dir", name: "REVIEW_TEMPLATE" },
+          ];
+        } else if (url.pathname.endsWith("/contents/.github/REVIEW_TEMPLATE")) {
+          templateRefs.push(url.searchParams.get("ref"));
+          data = [{ type: "file", name: "Security.md" }];
+        } else if (url.pathname.endsWith("/REVIEW_TEMPLATE/Security.md")) {
+          templateRefs.push(url.searchParams.get("ref"));
+          data = {
+            type: "file",
+            encoding: "base64",
+            content: btoa("## Security checklist\n\n- [ ] Check input"),
+          };
         } else if (url.pathname.includes("/contents/")) {
           const before = url.searchParams.get("ref") === "merge-base";
           const content = url.pathname.endsWith("setup.md")
@@ -144,6 +161,7 @@ function view(
     root,
     byText,
     writes,
+    templateRefs,
     progressWrites,
     submitted: () => submitted,
     changeHead: () => {
@@ -478,4 +496,90 @@ it("preserves the review when the PR changes before submission", async () => {
   expect(writes).toEqual([]);
   expect(review.textContent).toContain("The pull request changed");
   expect(byText("Submit to GitHub", review)?.disabled).toBe(true);
+});
+
+it("writes Markdown, applies a comment tag and sends a GitHub code suggestion", async () => {
+  const { root, byText, writes } = view();
+  await settle();
+  root
+    .querySelector<HTMLButtonElement>(
+      '.bui-code-diff-added [aria-label="Comment on line 10"]',
+    )
+    ?.click();
+  const editor = root.querySelector<HTMLElement>(".bui-popover");
+  if (!editor) throw new Error("Missing line editor");
+  editor
+    .querySelector<HTMLButtonElement>('button[aria-label="Comment tag"]')
+    ?.click();
+  byMenuText(editor, "Suggestion")?.click();
+  expect(byText("Save draft comment", editor)?.disabled).toBe(true);
+  byText("Suggest code change", editor)?.click();
+  const area = editor.querySelector("textarea");
+  if (!area) throw new Error("Missing Markdown field");
+  expect(area.value.slice(area.selectionStart, area.selectionEnd)).toBe("new");
+  area.setRangeText("better", area.selectionStart, area.selectionEnd, "end");
+  area.dispatchEvent(new win.Event("input") as unknown as Event);
+  byText("Preview", editor)?.click();
+  expect(editor.querySelector(".bui-markdown strong")?.textContent).toBe(
+    "suggestion:",
+  );
+  expect(editor.querySelector(".bui-markdown code")?.textContent).toBe(
+    "better\n",
+  );
+  byText("Save draft comment", editor)?.click();
+  await settle();
+  byText("Submit review")?.click();
+  const review = document.querySelector<HTMLDialogElement>("dialog[open]");
+  if (!review) throw new Error("Missing review dialog");
+  review
+    .querySelector<HTMLButtonElement>('button[aria-label="Review outcome"]')
+    ?.click();
+  byMenuText(review, "Approve")?.click();
+  byText("Submit to GitHub", review)?.click();
+  await settle();
+  expect(writes).toMatchObject([
+    {
+      body: {
+        comments: [
+          {
+            side: "RIGHT",
+            line: 10,
+            body: "**suggestion:**\n\n```suggestion\nbetter\n```",
+          },
+        ],
+      },
+    },
+  ]);
+});
+
+it("inserts a repository review template from the base revision and previews it locally", async () => {
+  const { byText, templateRefs, writes } = view();
+  await settle();
+  expect(templateRefs).toEqual([]);
+  byText("Submit review")?.click();
+  await settle();
+  const review = document.querySelector<HTMLDialogElement>("dialog[open]");
+  if (!review) throw new Error("Missing review dialog");
+  const area = review.querySelector("textarea");
+  if (!area) throw new Error("Missing summary");
+  area.value = "**Existing notes** <img src=x onerror=alert(1)>";
+  byText("Insert template", review)?.click();
+  expect(byMenuText(review, "Review template")).toBeDefined();
+  byMenuText(review, "Security")?.click();
+  await settle();
+  expect(templateRefs).toEqual(["base", "base", "base"]);
+  expect(area.value).toContain("**Existing notes**");
+  expect(area.value).toContain("## Security checklist");
+  byText("Preview", review)?.click();
+  expect(review.querySelector(".bui-markdown h2")?.textContent).toBe(
+    "Security checklist",
+  );
+  expect(review.querySelector(".bui-markdown strong")?.textContent).toBe(
+    "Existing notes",
+  );
+  expect(review.querySelector(".bui-markdown img")).toBeNull();
+  expect(
+    review.querySelector('.bui-markdown input[type="checkbox"][disabled]'),
+  ).not.toBeNull();
+  expect(writes).toEqual([]);
 });

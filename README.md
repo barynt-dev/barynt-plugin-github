@@ -208,3 +208,7 @@ the GitHub release.
 `logo.png` comes from `assets/logo.svg`, the previews from the screenshots in
 `assets/screenshots/`: `bun scripts/images.ts` makes both. The logo is the
 pull-request mark of [Lucide](https://lucide.dev) (ISC).
+
+### Repository review templates
+
+Barynt can insert a review template from `.github/REVIEW_TEMPLATE.md` or let reviewers choose among Markdown files in `.github/REVIEW_TEMPLATE/`. Add these files to the pull request’s base branch. The **Insert template** menu in **Submit review** appends the selected Markdown to the summary and preserves any text already written. GitHub’s `PULL_REQUEST_TEMPLATE.md` fills the pull request description when it is created.

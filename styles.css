@@ -161,9 +161,8 @@
   padding: var(--barynt-space-2);
   font-family: var(--barynt-font-family);
 }
-.gh-review-message {
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
+.gh-review-template-menu[hidden] {
+  display: none;
 }
 @media (max-width: 44rem) {
   .gh-review {
