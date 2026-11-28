@@ -896,7 +896,7 @@ function stepIcon(step: StepState) {
           : ("circle-dashed" as const);
 }
 
-/** The run's jobs, with groups expanded by default; asked again while
+/** The run's jobs, with groups collapsed by default; asked again while
  *  one runs. A click on a job shows its log. */
 export async function jobsBox(
   api: Api,
@@ -951,7 +951,7 @@ export async function jobsBox(
       meta: "",
       group: {
         items: jobs.map(jobItem),
-        open: expandedGroups.get(name) ?? true,
+        open: expandedGroups.get(name),
         onToggle: (open: boolean) => expandedGroups.set(name, open),
       },
     };

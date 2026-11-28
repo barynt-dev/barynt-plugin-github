@@ -236,7 +236,14 @@ describe("the GitHub plugin", () => {
       const group = root.querySelector("details.bui-nav-group");
       expect(group?.closest("ul")).toBe(jobRow?.closest("ul"));
       expect(group?.querySelectorAll("button.bui-nav-item")).toHaveLength(2);
+      expect(group?.hasAttribute("open")).toBe(false);
+      const toggle = group?.querySelector<HTMLElement>("summary");
+      expect(toggle?.querySelector(".bui-nav-disclosure")).not.toBeNull();
+      expect(jobRow?.querySelector(".bui-nav-disclosure")).toBeNull();
+      toggle?.click();
       expect(group?.hasAttribute("open")).toBe(true);
+      toggle?.click();
+      expect(group?.hasAttribute("open")).toBe(false);
       expect(
         group?.querySelector("summary .bui-badge")?.getAttribute("data-tone"),
       ).toBe("success");
