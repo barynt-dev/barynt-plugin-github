@@ -1169,6 +1169,7 @@ function downloadButton(
   return button({
     label: t("downloadLog"),
     icon: "arrow-down",
+    iconOnly: true,
     variant: "ghost",
     size: "sm",
     onClick: () => host.download({ name: logFileName(job), text: logText }),
