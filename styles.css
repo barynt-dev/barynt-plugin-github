@@ -155,13 +155,36 @@
 .gh-review .gh-review-line-action[data-has-comment] {
   opacity: 1;
 }
+.gh-review .gh-review-line-action[aria-expanded="true"] {
+  background: var(--barynt-color-surface-raised);
+}
+.bui-popover:has(> .gh-review-line-composer) {
+  width: min(30rem, calc(100% - 1rem));
+}
+.bui-stack.gh-review-line-composer {
+  gap: var(--barynt-space-3);
+}
+.bui-row.gh-review-line-editor-header {
+  justify-content: space-between;
+  gap: var(--barynt-space-2);
+}
+.bui-stack.gh-review-line-location {
+  flex: 1 1 8rem;
+  min-width: 0;
+  gap: 0;
+}
+.gh-review-line-location .bui-text:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bui-row.gh-review-line-controls {
+  flex: none;
+  gap: var(--barynt-space-1);
+  margin-inline-start: auto;
+}
 .gh-review-line-editor-actions {
   justify-content: flex-end;
-}
-.gh-review-line-location {
-  gap: var(--barynt-space-2);
-  align-items: baseline;
-  flex-wrap: wrap;
 }
 .gh-review-notes {
   width: min(100%, 40rem);

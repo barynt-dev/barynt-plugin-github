@@ -567,9 +567,10 @@ it("writes Markdown, applies a comment tag and sends a GitHub code suggestion", 
   expect(byText("Add to review", editor)?.disabled).toBe(true);
   editor
     .querySelector<HTMLButtonElement>(
-      'button[aria-label="Suggest code change"]',
+      'button[aria-label="More comment actions"]',
     )
     ?.click();
+  byMenuText(editor, "Suggest code change")?.click();
   const area = editor.querySelector("textarea");
   if (!area) throw new Error("Missing Markdown field");
   expect(area.value.slice(area.selectionStart, area.selectionEnd)).toBe("new");
@@ -761,12 +762,16 @@ it("inserts a permalink to the current line directly from its comment editor", a
       '.bui-code-diff-added [aria-label="Comment on line 10"]',
     )
     ?.click();
-  const editor = root.querySelector(".bui-popover");
+  const editor = root.querySelector<HTMLElement>(".bui-popover");
+  if (!editor) throw new Error("Missing line editor");
   editor
-    ?.querySelector<HTMLButtonElement>('button[aria-label="Link this line"]')
+    .querySelector<HTMLButtonElement>(
+      'button[aria-label="More comment actions"]',
+    )
     ?.click();
+  byMenuText(editor, "Link this line")?.click();
   await settle();
-  const result = editor?.querySelector("textarea")?.value;
+  const result = editor.querySelector("textarea")?.value;
   expect(result).toContain(
     "https://github.com/acme/web/blob/head-before/src/change.ts#L10",
   );

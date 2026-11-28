@@ -1394,21 +1394,6 @@ function renderFiles(
                           insertingLineReference ||
                           !draftContent(field.value).trim();
                       }
-                      const suggestion =
-                        address.side === "RIGHT" &&
-                        button({
-                          label: t("reviewSuggestCode"),
-                          icon: "pencil",
-                          iconOnly: true,
-                          size: "sm",
-                          variant: "ghost",
-                          onClick: () => {
-                            const edit = codeSuggestion(field.value, line.text);
-                            field.value = edit.body;
-                            updateDraftControls();
-                            field.focusCode("suggestion", [edit.from, edit.to]);
-                          },
-                        });
                       let insertingLineReference = false;
                       const lineReferences = () =>
                         reviewReferencePicker({
@@ -1428,33 +1413,58 @@ function renderFiles(
                         "gh-review-reference-feedback",
                       );
                       linkFeedback.setAttribute("aria-live", "polite");
-                      const linkLine = button({
-                        label: t("reviewReferenceCurrentLine"),
-                        icon: "link",
-                        iconOnly: true,
-                        size: "sm",
-                        variant: "ghost",
-                        onClick: async () => {
-                          linkLine.disabled = true;
-                          linkFeedback.replaceChildren();
-                          try {
-                            const value = await resolveReference(file, side, {
-                              from: number,
-                              to: number,
-                            });
-                            if (field.el.isConnected) field.insert(value);
-                          } catch {
-                            linkFeedback.replaceChildren(
-                              notice({
-                                text: t("reviewReferenceFailed"),
-                                tone: "warning",
-                              }),
-                            );
-                          } finally {
-                            linkLine.disabled = false;
-                          }
-                        },
+                      let linkingLine = false;
+                      const lineTools = menuButton({
+                        label: t("reviewLineActions"),
+                        items: () => [
+                          ...(address.side === "RIGHT"
+                            ? [
+                                {
+                                  label: t("reviewSuggestCode"),
+                                  icon: "pencil" as const,
+                                  onClick: () => {
+                                    const edit = codeSuggestion(
+                                      field.value,
+                                      line.text,
+                                    );
+                                    field.value = edit.body;
+                                    updateDraftControls();
+                                    field.focusCode("suggestion", [
+                                      edit.from,
+                                      edit.to,
+                                    ]);
+                                  },
+                                },
+                              ]
+                            : []),
+                          {
+                            label: t("reviewReferenceCurrentLine"),
+                            icon: "link",
+                            onClick: () => void insertLineLink(),
+                          },
+                        ],
                       });
+                      async function insertLineLink() {
+                        if (linkingLine) return;
+                        linkingLine = true;
+                        linkFeedback.replaceChildren();
+                        try {
+                          const value = await resolveReference(file, side, {
+                            from: number,
+                            to: number,
+                          });
+                          if (field.el.isConnected) field.insert(value);
+                        } catch {
+                          linkFeedback.replaceChildren(
+                            notice({
+                              text: t("reviewReferenceFailed"),
+                              tone: "warning",
+                            }),
+                          );
+                        } finally {
+                          linkingLine = false;
+                        }
+                      }
                       const field = richTextMarkdownEditor({
                         label,
                         hideLabel: true,
@@ -1463,7 +1473,6 @@ function renderFiles(
                         value: previous?.body ?? "",
                         rows: 4,
                         formatting: "compact",
-                        actions: [tagMenu, suggestion, linkLine],
                         onInput: updateDraftControls,
                         onEscape: () => lineEditor?.close(true),
                         slashCommands: [
@@ -1474,7 +1483,7 @@ function renderFiles(
                         ],
                       });
                       updateDraftControls();
-                      const location = row(
+                      const location = stack(
                         text({
                           text: lineLocation(address.side, number),
                           weight: "semibold",
@@ -1488,6 +1497,11 @@ function renderFiles(
                         }),
                       );
                       location.classList.add("gh-review-line-location");
+                      location.title = file.filename;
+                      const controls = row(tagMenu, lineTools);
+                      controls.classList.add("gh-review-line-controls");
+                      const header = row(location, controls);
+                      header.classList.add("gh-review-line-editor-header");
                       const actions = row(
                         button({
                           label: t("reviewCancel"),
@@ -1498,12 +1512,17 @@ function renderFiles(
                         save,
                       );
                       actions.classList.add("gh-review-line-editor-actions");
+                      const composer = stack(
+                        header,
+                        field.el,
+                        linkFeedback,
+                        actions,
+                      );
+                      composer.classList.add("gh-review-line-composer");
                       lineEditor = popover({
                         anchor: action,
                         label,
-                        content: [
-                          stack(location, field.el, linkFeedback, actions),
-                        ],
+                        content: [composer],
                         onClose: () => {
                           lineEditor = undefined;
                           updateSubmit();
