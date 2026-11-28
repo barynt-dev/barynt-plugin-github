@@ -185,3 +185,41 @@
     display: none;
   }
 }
+
+.gh-review .gh-review-file-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--barynt-space-1);
+}
+.gh-review-file-options .bui-field {
+  min-width: 0;
+}
+.gh-review-file-options .bui-select {
+  width: 100%;
+  min-height: var(--barynt-size-control-sm);
+  padding-inline-start: var(--barynt-space-2);
+  font-size: var(--barynt-font-size-xs);
+  text-overflow: ellipsis;
+}
+.gh-review .gh-review-change-nav {
+  flex-wrap: nowrap;
+  gap: 0;
+}
+.gh-review-change-nav .bui-button {
+  color: var(--barynt-color-text-subtle);
+}
+
+.gh-review .gh-review-search-bar {
+  flex-wrap: nowrap;
+}
+.gh-review .gh-review-search-bar > .gh-review-filter {
+  flex: 1;
+  min-width: 0;
+}
+.gh-review .gh-review-search-actions {
+  flex-wrap: nowrap;
+  gap: 0;
+}
+.gh-review-search-actions[hidden] {
+  display: none;
+}

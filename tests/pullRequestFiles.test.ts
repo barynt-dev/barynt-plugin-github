@@ -54,6 +54,19 @@ function view() {
         if (request.method === "POST") {
           writes.push({ as: request.as, body: JSON.parse(request.body ?? "") });
           data = {};
+        } else if (url.pathname.includes("/compare/")) {
+          data = { merge_base_commit: { sha: "merge-base" } };
+        } else if (url.pathname.includes("/contents/")) {
+          const content =
+            url.searchParams.get("ref") === "merge-base"
+              ? "original source\ncontext outside the patch\n"
+              : "updated source\ncontext outside the patch\n";
+          data = {
+            type: "file",
+            size: content.length,
+            encoding: "base64",
+            content: btoa(content),
+          };
         } else if (url.pathname.endsWith("/files")) {
           data = [
             {
@@ -198,6 +211,54 @@ it("shows split diffs, filters files and sends inline drafts with a personal rev
   ]);
   expect(submitted()).toBe(1);
   expect(root.textContent).toContain("Review submitted to GitHub");
+});
+
+it("opens complete revisions and searches beyond the diff context", async () => {
+  const { root, byText } = view();
+  await settle();
+  expect(
+    root.querySelector(
+      ".gh-review > .bui-stack > .gh-review-search-bar .gh-review-filter",
+    ),
+  ).not.toBeNull();
+  byText("Full file")?.click();
+  await settle();
+  expect(root.querySelector(".bui-code-diff")?.textContent).toContain(
+    "updated source",
+  );
+  byText("Before")?.click();
+  await settle();
+  expect(root.querySelector(".bui-code-diff")?.textContent).toContain(
+    "original source",
+  );
+
+  const query = root.querySelector<HTMLInputElement>('input[type="search"]');
+  if (!query) throw new Error("Missing review search");
+  query.value = "outside";
+  query.dispatchEvent(new win.Event("input") as unknown as Event);
+  await new Promise((resolve) => setTimeout(resolve, 180));
+  expect(root.querySelector("mark.bui-code-diff-match")?.textContent).toBe(
+    "outside",
+  );
+});
+
+it("filters file statuses and sorts by number of changes", async () => {
+  const { root } = view();
+  await settle();
+  const [filter, sort] = root.querySelectorAll<HTMLSelectElement>(
+    ".gh-review-file-options select",
+  );
+  sort.value = "changes";
+  sort.dispatchEvent(new win.Event("change") as unknown as Event);
+  expect(root.querySelector(".gh-review-file")?.getAttribute("title")).toBe(
+    "src/change.ts",
+  );
+  filter.value = "added";
+  filter.dispatchEvent(new win.Event("change") as unknown as Event);
+  expect(root.querySelectorAll(".gh-review-file")).toHaveLength(1);
+  expect(root.querySelector(".gh-review-file")?.getAttribute("title")).toBe(
+    "asset.png",
+  );
 });
 
 it("preserves the review when the PR changes before submission", async () => {

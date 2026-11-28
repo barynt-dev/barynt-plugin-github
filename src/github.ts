@@ -65,14 +65,64 @@ function pullPath(repo: string, number: number): string {
   return `/repos/${repo.split("/").map(encodeURIComponent).join("/")}/pulls/${number}`;
 }
 
+interface ReviewRevision {
+  head: { sha: string; repo?: { full_name: string } | null };
+  base: { sha: string };
+  changed_files: number;
+  state: string;
+  draft?: boolean;
+}
+
+export async function pullReviewBase(
+  api: Api,
+  repo: string,
+  revision: ReviewRevision,
+): Promise<string> {
+  const path = `/repos/${repo}/compare/${encodeURIComponent(revision.base.sha)}...${encodeURIComponent(revision.head.sha)}?per_page=1`;
+  const result = await github<{ merge_base_commit?: { sha: string } }>(
+    api,
+    path,
+  );
+  if (result.status !== 200 || !result.data?.merge_base_commit?.sha)
+    throw new Error(t("reviewSourceFailed"));
+  return result.data.merge_base_commit.sha;
+}
+
+export async function pullReviewSource(
+  api: Api,
+  repo: string,
+  path: string,
+  sha: string,
+): Promise<string> {
+  const filename = path.split("/").map(encodeURIComponent).join("/");
+  const { status, data } = await github<{
+    type?: string;
+    size?: number;
+    encoding?: string;
+    content?: string;
+  }>(api, `/repos/${repo}/contents/${filename}?ref=${encodeURIComponent(sha)}`);
+  if (status !== 200 || data?.type !== "file")
+    throw new Error(t("reviewSourceFailed"));
+  if ((data.size ?? 0) > 256 * 1024 || data.encoding === "none")
+    throw new Error(t("reviewSourceLarge"));
+  if (data.encoding !== "base64" || typeof data.content !== "string")
+    throw new Error(t("reviewSourceFailed"));
+  let content: string;
+  try {
+    content = new TextDecoder("utf-8", { fatal: true }).decode(
+      Uint8Array.from(atob(data.content), (char) => char.charCodeAt(0)),
+    );
+  } catch {
+    throw new Error(t("reviewSourceBinary"));
+  }
+  if (content.includes("\0")) throw new Error(t("reviewSourceBinary"));
+  if (content.split("\n", 8001).length > 8000)
+    throw new Error(t("reviewSourceLarge"));
+  return content;
+}
+
 export async function reviewRevision(api: Api, repo: string, number: number) {
-  const result = await github<{
-    head: { sha: string };
-    base: { sha: string };
-    changed_files: number;
-    state: string;
-    draft?: boolean;
-  }>(api, pullPath(repo, number));
+  const result = await github<ReviewRevision>(api, pullPath(repo, number));
   if (
     result.status !== 200 ||
     !result.data?.head?.sha ||

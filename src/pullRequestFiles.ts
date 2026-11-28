@@ -3,6 +3,7 @@ import {
   badge,
   button,
   codeDiff,
+  codeFileLines,
   type DiffLine,
   diffStat,
   heading,
@@ -23,7 +24,9 @@ import {
 import type { PullRequest } from "./entries";
 import {
   type PullRequestFile,
+  pullReviewBase,
   pullReviewPage,
+  pullReviewSource,
   type ReviewComment,
   type ReviewEvent,
   reviewRevision,
@@ -117,6 +120,16 @@ function renderFiles(
     files.find((file) => file.patch) ??
     files[0];
   let split = false;
+  let full = false;
+  let sourceSide: "old" | "new" = "new";
+  let viewer: ReturnType<typeof codeDiff> | undefined;
+  let baseSource: Promise<string> | undefined;
+  const sourceCache = new Map<string, Promise<string>>();
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  let sourceJump: -1 | 1 | undefined;
+  let displayedSource:
+    | { file: PullRequestFile; side: "old" | "new"; text: string }
+    | undefined;
   let page = 1;
   let more = first.more;
   let sending = false;
@@ -135,14 +148,104 @@ function renderFiles(
   const detail = stack();
   detail.classList.add("gh-review-detail");
   const filter = textField({
-    label: t("reviewFileFilter"),
+    label: t("reviewSearch"),
     hideLabel: true,
-    placeholder: t("reviewFileFilter"),
+    placeholder: t("reviewSearch"),
     type: "search",
-    onInput: () => drawList(),
+    onInput: () => {
+      drawList();
+      searchActions.hidden = !filter.value.trim();
+      if (searchTimer) clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        searchTimer = undefined;
+        if (!list.isConnected) return;
+        if (!editing) drawFile();
+        void loadPages(true);
+      }, 160);
+    },
+    onEnter: () => moveMatch(1),
   });
   filter.el.classList.add("gh-review-filter");
   filter.el.append(icon("search", { size: 15 }));
+  const searchActions = row(
+    button({
+      label: t("reviewPreviousMatch"),
+      icon: "chevron-up",
+      iconOnly: true,
+      variant: "ghost",
+      size: "sm",
+      onClick: () => moveMatch(-1),
+    }),
+    button({
+      label: t("reviewNextMatch"),
+      icon: "chevron-down",
+      iconOnly: true,
+      variant: "ghost",
+      size: "sm",
+      onClick: () => moveMatch(1),
+    }),
+  );
+  searchActions.classList.add("gh-review-search-actions");
+  searchActions.hidden = true;
+  const searchBar = row(filter.el, searchActions);
+  searchBar.classList.add("gh-review-search-bar");
+
+  function moveMatch(direction: -1 | 1) {
+    const query = filter.value.trim().toLowerCase();
+    if (!query) return;
+    if (searchTimer) {
+      clearTimeout(searchTimer);
+      searchTimer = undefined;
+      if (!editing) drawFile();
+      void loadPages(true);
+    }
+    if (full) {
+      if (viewer) viewer.jumpMatch(direction);
+      else sourceJump = direction;
+      return;
+    }
+    if (!viewer?.querySelector(".bui-code-diff-match") && !editing) {
+      const files = visibleFiles();
+      const matching = files.filter((file) =>
+        file.patch?.toLowerCase().includes(query),
+      );
+      const candidates = matching.length ? matching : files;
+      const next = direction > 0 ? candidates[0] : candidates.at(-1);
+      if (next) chooseFile(next);
+    }
+    viewer?.jumpMatch(direction);
+  }
+
+  const statusFilter = select({
+    label: t("reviewFileFilter"),
+    hideLabel: true,
+    value: "",
+    options: [
+      { value: "", label: t("reviewAllStatuses") },
+      ...Object.entries(fileStatus).map(([value, state]) => ({
+        value,
+        label: t(state.label),
+      })),
+    ],
+    onChange: () => {
+      drawList();
+      if (statusFilter.value) void loadPages(true);
+    },
+  });
+  const sort = select({
+    label: t("reviewSortFiles"),
+    hideLabel: true,
+    value: "path",
+    options: [
+      { value: "path", label: t("reviewSortPath") },
+      { value: "changes", label: t("reviewSortChanges") },
+      { value: "status", label: t("reviewSortStatus") },
+    ],
+    onChange: () => {
+      drawList();
+      if (sort.value !== "path") void loadPages(true);
+    },
+  });
   const outcome = select({
     label: t("reviewOutcome"),
     options: eventChoices,
@@ -263,13 +366,59 @@ function renderFiles(
     }
   }
 
-  function drawList() {
+  function visibleFiles() {
     const query = filter.value.trim().toLowerCase();
-    const matches = files.filter((file) =>
-      [file.filename, file.previous_filename].some((path) =>
-        path?.toLowerCase().includes(query),
-      ),
-    );
+    const status = statusFilter.value;
+    return files
+      .filter(
+        (file) =>
+          (!status || file.status === status) &&
+          (!query ||
+            [
+              file.filename,
+              file.previous_filename,
+              file.patch,
+              full &&
+              displayedSource?.file === file &&
+              displayedSource.side === sourceSide
+                ? displayedSource.text
+                : undefined,
+            ].some((value) => value?.toLowerCase().includes(query))),
+      )
+      .sort((a, b) => {
+        if (sort.value === "changes")
+          return (
+            b.additions + b.deletions - (a.additions + a.deletions) ||
+            a.filename.localeCompare(b.filename)
+          );
+        if (sort.value === "status")
+          return (
+            a.status.localeCompare(b.status) ||
+            a.filename.localeCompare(b.filename)
+          );
+        return a.filename.localeCompare(b.filename);
+      });
+  }
+
+  function chooseFile(file: PullRequestFile) {
+    if (selected !== file) {
+      selected = file;
+      full = false;
+      sourceJump = undefined;
+      sourceSide = file.status === "removed" ? "old" : "new";
+      drawFile();
+    }
+    for (const sibling of list.querySelectorAll<HTMLButtonElement>(
+      ".gh-review-file",
+    ))
+      sibling.setAttribute(
+        "aria-pressed",
+        String(sibling.title === file.filename),
+      );
+  }
+
+  function drawList() {
+    const matches = visibleFiles();
     const rows = matches.map((file) => {
       const item = document.createElement("button");
       item.type = "button";
@@ -301,25 +450,52 @@ function renderFiles(
         item.append(
           diffStat({ added: file.additions, removed: file.deletions }),
         );
-      item.onclick = () => {
-        selected = file;
-        drawFile();
-        for (const sibling of rows)
-          sibling.setAttribute("aria-pressed", String(sibling === item));
-      };
+      item.onclick = () => chooseFile(file);
       return item;
     });
     const loadMore = button({
-      label: t("reviewMoreFiles"),
+      label: t(loadingMore ? "reviewLoadingFiles" : "reviewMoreFiles"),
       variant: "secondary",
-      onClick: () => void fetchMore(),
+      size: "sm",
+      onClick: () => void loadPages(false),
     });
     loadMore.disabled = loadingMore || outdated;
-    async function fetchMore() {
-      if (loadingMore || outdated) return;
-      loadingMore = true;
-      loadMore.disabled = true;
-      try {
+    list.replaceChildren(
+      ...rows,
+      ...(!rows.length && !loadingMore
+        ? [
+            text({
+              text: t(
+                filter.value || statusFilter.value
+                  ? "reviewNoFileMatches"
+                  : "reviewNoFiles",
+              ),
+              tone: "subtle",
+              size: "sm",
+            }),
+          ]
+        : []),
+      ...(more ? [loadMore] : []),
+    );
+  }
+
+  async function loadPages(all: boolean) {
+    if (
+      loadingMore ||
+      outdated ||
+      !more ||
+      (all &&
+        !filter.value.trim() &&
+        !statusFilter.value &&
+        sort.value === "path")
+    )
+      return;
+    loadingMore = true;
+    const restoreFocus = !all && list.contains(document.activeElement);
+    const originalCount = files.length;
+    drawList();
+    try {
+      do {
         const next = await pullReviewPage<PullRequestFile>(
           api,
           repo,
@@ -342,30 +518,23 @@ function renderFiles(
         page++;
         files.push(...next.items);
         more = next.more;
-      } catch {
-        status.replaceChildren(
-          notice({ text: t("reviewFilesFailed"), tone: "warning" }),
-        );
-      } finally {
-        loadingMore = false;
-        const restoreFocus = list.contains(document.activeElement);
-        drawList();
-        if (restoreFocus) list.querySelector("button")?.focus();
-      }
+      } while (
+        all &&
+        more &&
+        (filter.value.trim() || statusFilter.value || sort.value !== "path")
+      );
+    } catch {
+      status.replaceChildren(
+        notice({ text: t("reviewFilesFailed"), tone: "warning" }),
+      );
+    } finally {
+      loadingMore = false;
+      drawList();
+      if (restoreFocus)
+        list
+          .querySelectorAll<HTMLButtonElement>("button.gh-review-file")
+          [originalCount]?.focus();
     }
-    list.replaceChildren(
-      ...rows,
-      ...(!rows.length
-        ? [
-            text({
-              text: t(query ? "reviewNoFileMatches" : "reviewNoFiles"),
-              tone: "subtle",
-              size: "sm",
-            }),
-          ]
-        : []),
-      ...(more ? [loadMore] : []),
-    );
   }
 
   function keyFor(
@@ -374,6 +543,37 @@ function renderFiles(
     side: "LEFT" | "RIGHT",
   ) {
     return JSON.stringify([path, line, side]);
+  }
+
+  function fileSource(file: PullRequestFile, side: "old" | "new") {
+    const key = `${side}:${file.filename}`;
+    let request = sourceCache.get(key);
+    if (!request) {
+      request = (async () => {
+        if (side === "new")
+          return pullReviewSource(
+            api,
+            revision.head.repo?.full_name ?? repo,
+            file.filename,
+            revision.head.sha,
+          );
+        baseSource ??= pullReviewBase(api, repo, revision).catch((error) => {
+          baseSource = undefined;
+          throw error;
+        });
+        return pullReviewSource(
+          api,
+          repo,
+          file.previous_filename ?? file.filename,
+          await baseSource,
+        );
+      })().catch((error) => {
+        sourceCache.delete(key);
+        throw error;
+      });
+      sourceCache.set(key, request);
+    }
+    return request;
   }
 
   function drawFile() {
@@ -414,20 +614,102 @@ function renderFiles(
         : folder && text({ text: folder, tone: "subtle", size: "xs" }),
     );
     identity.classList.add("gh-review-identity");
+    const fullToggle = button({
+      label: t(full ? "reviewShowDiff" : "reviewFullFile"),
+      icon: "file",
+      size: "sm",
+      onClick: () => {
+        full = !full;
+        if (filter.value.trim()) drawList();
+        sourceJump = undefined;
+        sourceSide = file.status === "removed" ? "old" : "new";
+        drawFile();
+        detail
+          .querySelector<HTMLButtonElement>(".gh-review-full-toggle")
+          ?.focus();
+      },
+    });
+    fullToggle.classList.add("gh-review-full-toggle");
+    const versions = segmentedControl({
+      label: t("reviewFileVersion"),
+      hideLabel: true,
+      options: [
+        ...(file.status !== "added"
+          ? [{ value: "old", label: t("reviewBefore") }]
+          : []),
+        ...(file.status !== "removed"
+          ? [{ value: "new", label: t("reviewAfter") }]
+          : []),
+      ],
+      value: sourceSide,
+      onChange: (value) => {
+        sourceSide = value === "old" ? "old" : "new";
+        drawFile();
+        detail.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+      },
+    });
     const tools = row(
       (file.additions > 0 || file.deletions > 0) &&
         diffStat({ added: file.additions, removed: file.deletions }),
-      hunks.length > 0 && mode.el,
+      !full && hunks.length > 0 && mode.el,
+      full && versions.el,
+      fullToggle,
     );
     tools.classList.add("gh-review-file-tools");
     const header = row(identity, tools);
     header.classList.add("gh-review-file-heading");
+    viewer = undefined;
+    if (full) {
+      const source = stack(skeleton({ lines: 5 }));
+      detail.replaceChildren(header, source);
+      const side = sourceSide;
+      void fileSource(file, side).then(
+        (contents) => {
+          if (!detail.contains(source)) return;
+          const changedSource =
+            displayedSource?.file !== file || displayedSource.side !== side;
+          displayedSource = { file, side, text: contents };
+          if (changedSource && filter.value.trim()) drawList();
+          viewer = codeDiff({
+            label: file.filename,
+            hunks: codeFileLines(contents, side),
+            revision: side,
+            query: filter.value,
+          });
+          source.replaceChildren(
+            contents
+              ? viewer
+              : text({ text: t("reviewSourceEmpty"), tone: "subtle" }),
+          );
+          if (sourceJump) {
+            viewer.jumpMatch(sourceJump);
+            sourceJump = undefined;
+          }
+        },
+        (error: unknown) => {
+          if (!detail.contains(source)) return;
+          const message =
+            error instanceof Error &&
+            [t("reviewSourceLarge"), t("reviewSourceBinary")].includes(
+              error.message,
+            )
+              ? error.message
+              : t("reviewSourceFailed");
+          source.replaceChildren(
+            notice({ text: message, tone: "info", action: external() }),
+          );
+        },
+      );
+      return;
+    }
     const editor = stack();
     const diff = hunks.length
       ? codeDiff({
           label: file.filename,
           hunks,
           split,
+          sides: { old: t("reviewBefore"), new: t("reviewAfter") },
+          query: filter.value,
           lineAction: mayReview
             ? (line, side) => {
                 const address = anchor(line, side);
@@ -555,6 +837,28 @@ function renderFiles(
           tone: "info",
           action: external(),
         });
+    if (hunks.length) {
+      viewer = diff as ReturnType<typeof codeDiff>;
+      const move = (
+        direction: -1 | 1,
+        label: string,
+        iconName: "chevron-up" | "chevron-down",
+      ) =>
+        button({
+          label,
+          icon: iconName,
+          iconOnly: true,
+          variant: "ghost",
+          size: "sm",
+          onClick: () => viewer?.jumpChange(direction),
+        });
+      const navigation = row(
+        move(-1, t("reviewPreviousChange"), "chevron-up"),
+        move(1, t("reviewNextChange"), "chevron-down"),
+      );
+      navigation.classList.add("gh-review-change-nav");
+      tools.insertBefore(navigation, fullToggle);
+    }
     const changes = hunks
       .flatMap((hunk) => hunk.lines)
       .reduce(
@@ -643,11 +947,14 @@ function renderFiles(
     actions,
   );
   header.classList.add("gh-review-header");
-  const sidebar = stack(filter.el, list);
+  const fileOptions = row(statusFilter.el, sort.el);
+  fileOptions.classList.add("gh-review-file-options");
+  const sidebar = stack(fileOptions, list);
   sidebar.classList.add("gh-review-sidebar");
   const columns = splitPane({ sidebar, content: detail });
   return stack(
     header,
+    searchBar,
     status,
     commentStatus,
     ...(mayReview ? [review] : []),
