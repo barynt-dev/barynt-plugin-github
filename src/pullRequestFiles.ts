@@ -1,14 +1,16 @@
 import { BaryntError, type Plugin } from "@barynt/plugin-sdk";
 import {
+  alignFileDiff,
   badge,
   button,
   codeDiff,
-  codeFileLines,
+  type DiffHunk,
   type DiffLine,
   diffStat,
   heading,
   icon,
   link,
+  menuButton,
   notice,
   parseUnifiedDiff,
   row,
@@ -120,15 +122,15 @@ function renderFiles(
     files.find((file) => file.patch) ??
     files[0];
   let split = false;
-  let full = false;
-  let sourceSide: "old" | "new" = "new";
+  let statusFilter = "";
+  let sort = "path";
   let viewer: ReturnType<typeof codeDiff> | undefined;
   let baseSource: Promise<string> | undefined;
   const sourceCache = new Map<string, Promise<string>>();
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let sourceJump: -1 | 1 | undefined;
   let displayedSource:
-    | { file: PullRequestFile; side: "old" | "new"; text: string }
+    | { file: PullRequestFile; before: string; after: string }
     | undefined;
   let page = 1;
   let more = first.more;
@@ -199,9 +201,8 @@ function renderFiles(
       if (!editing) drawFile();
       void loadPages(true);
     }
-    if (full) {
-      if (viewer) viewer.jumpMatch(direction);
-      else sourceJump = direction;
+    if (split && !viewer && selected) {
+      sourceJump = direction;
       return;
     }
     if (!viewer?.querySelector(".bui-code-diff-match") && !editing) {
@@ -216,35 +217,49 @@ function renderFiles(
     viewer?.jumpMatch(direction);
   }
 
-  const statusFilter = select({
+  const statusChoices = [
+    { value: "", label: t("reviewAllStatuses") },
+    ...Object.entries(fileStatus).map(([value, state]) => ({
+      value,
+      label: t(state.label),
+    })),
+  ];
+  const sortChoices = [
+    { value: "path", label: t("reviewSortPath") },
+    { value: "changes", label: t("reviewSortChanges") },
+    { value: "status", label: t("reviewSortStatus") },
+  ];
+  const statusMenu = menuButton({
     label: t("reviewFileFilter"),
-    hideLabel: true,
-    value: "",
-    options: [
-      { value: "", label: t("reviewAllStatuses") },
-      ...Object.entries(fileStatus).map(([value, state]) => ({
-        value,
-        label: t(state.label),
+    text: statusChoices[0].label,
+    items: () =>
+      statusChoices.map(({ value, label }) => ({
+        label,
+        ...(statusFilter === value && { icon: "check" as const }),
+        onClick: () => {
+          statusFilter = value;
+          statusMenu.setText(label);
+          drawList();
+          if (statusFilter) void loadPages(true);
+        },
       })),
-    ],
-    onChange: () => {
-      drawList();
-      if (statusFilter.value) void loadPages(true);
-    },
   });
-  const sort = select({
+  const sortMenu = menuButton({
     label: t("reviewSortFiles"),
-    hideLabel: true,
-    value: "path",
-    options: [
-      { value: "path", label: t("reviewSortPath") },
-      { value: "changes", label: t("reviewSortChanges") },
-      { value: "status", label: t("reviewSortStatus") },
-    ],
-    onChange: () => {
-      drawList();
-      if (sort.value !== "path") void loadPages(true);
-    },
+    text: sortChoices[0].label,
+    items: () =>
+      sortChoices.map(({ value, label }) => ({
+        label,
+        ...(sort === value && { icon: "check" as const }),
+        onClick: () => {
+          sort = value;
+          sortMenu.setText(
+            value === "changes" ? t("reviewSortSizeShort") : label,
+          );
+          drawList();
+          if (sort !== "path") void loadPages(true);
+        },
+      })),
   });
   const outcome = select({
     label: t("reviewOutcome"),
@@ -368,7 +383,7 @@ function renderFiles(
 
   function visibleFiles() {
     const query = filter.value.trim().toLowerCase();
-    const status = statusFilter.value;
+    const status = statusFilter;
     return files
       .filter(
         (file) =>
@@ -378,20 +393,21 @@ function renderFiles(
               file.filename,
               file.previous_filename,
               file.patch,
-              full &&
-              displayedSource?.file === file &&
-              displayedSource.side === sourceSide
-                ? displayedSource.text
+              split && displayedSource?.file === file
+                ? displayedSource.before
+                : undefined,
+              split && displayedSource?.file === file
+                ? displayedSource.after
                 : undefined,
             ].some((value) => value?.toLowerCase().includes(query))),
       )
       .sort((a, b) => {
-        if (sort.value === "changes")
+        if (sort === "changes")
           return (
             b.additions + b.deletions - (a.additions + a.deletions) ||
             a.filename.localeCompare(b.filename)
           );
-        if (sort.value === "status")
+        if (sort === "status")
           return (
             a.status.localeCompare(b.status) ||
             a.filename.localeCompare(b.filename)
@@ -403,10 +419,8 @@ function renderFiles(
   function chooseFile(file: PullRequestFile) {
     if (selected !== file) {
       selected = file;
-      full = false;
       sourceJump = undefined;
-      sourceSide = file.status === "removed" ? "old" : "new";
-      drawFile();
+      drawFile({ firstChange: split });
     }
     for (const sibling of list.querySelectorAll<HTMLButtonElement>(
       ".gh-review-file",
@@ -466,7 +480,7 @@ function renderFiles(
         ? [
             text({
               text: t(
-                filter.value || statusFilter.value
+                filter.value || statusFilter
                   ? "reviewNoFileMatches"
                   : "reviewNoFiles",
               ),
@@ -484,10 +498,7 @@ function renderFiles(
       loadingMore ||
       outdated ||
       !more ||
-      (all &&
-        !filter.value.trim() &&
-        !statusFilter.value &&
-        sort.value === "path")
+      (all && !filter.value.trim() && !statusFilter && sort === "path")
     )
       return;
     loadingMore = true;
@@ -521,7 +532,7 @@ function renderFiles(
       } while (
         all &&
         more &&
-        (filter.value.trim() || statusFilter.value || sort.value !== "path")
+        (filter.value.trim() || statusFilter || sort !== "path")
       );
     } catch {
       status.replaceChildren(
@@ -576,7 +587,9 @@ function renderFiles(
     return request;
   }
 
-  function drawFile() {
+  function drawFile(
+    position: { scroll?: number; focus?: boolean; firstChange?: boolean } = {},
+  ) {
     if (!selected) return;
     const file = selected;
     editing = false;
@@ -591,11 +604,13 @@ function renderFiles(
       value: split ? "split" : "unified",
       onChange: (value) => {
         split = value === "split";
-        drawFile();
+        sourceJump = undefined;
+        if (filter.value.trim()) drawList();
+        drawFile({ firstChange: split });
         detail.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
       },
     });
-    const hunks = file.patch ? parseUnifiedDiff(file.patch) : [];
+    const patch = file.patch ? parseUnifiedDiff(file.patch) : [];
     const { name, folder } = filePath(file.filename);
     const state = fileStatus[file.status as keyof typeof fileStatus];
     const title = row(
@@ -614,272 +629,252 @@ function renderFiles(
         : folder && text({ text: folder, tone: "subtle", size: "xs" }),
     );
     identity.classList.add("gh-review-identity");
-    const fullToggle = button({
-      label: t(full ? "reviewShowDiff" : "reviewFullFile"),
-      icon: "file",
-      size: "sm",
-      onClick: () => {
-        full = !full;
-        if (filter.value.trim()) drawList();
-        sourceJump = undefined;
-        sourceSide = file.status === "removed" ? "old" : "new";
-        drawFile();
-        detail
-          .querySelector<HTMLButtonElement>(".gh-review-full-toggle")
-          ?.focus();
-      },
-    });
-    fullToggle.classList.add("gh-review-full-toggle");
-    const versions = segmentedControl({
-      label: t("reviewFileVersion"),
-      hideLabel: true,
-      options: [
-        ...(file.status !== "added"
-          ? [{ value: "old", label: t("reviewBefore") }]
-          : []),
-        ...(file.status !== "removed"
-          ? [{ value: "new", label: t("reviewAfter") }]
-          : []),
-      ],
-      value: sourceSide,
-      onChange: (value) => {
-        sourceSide = value === "old" ? "old" : "new";
-        drawFile();
-        detail.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
-      },
-    });
     const tools = row(
       (file.additions > 0 || file.deletions > 0) &&
         diffStat({ added: file.additions, removed: file.deletions }),
-      !full && hunks.length > 0 && mode.el,
-      full && versions.el,
-      fullToggle,
+      mode.el,
     );
     tools.classList.add("gh-review-file-tools");
     const header = row(identity, tools);
     header.classList.add("gh-review-file-heading");
+    const body = stack();
+    detail.replaceChildren(header, body);
     viewer = undefined;
-    if (full) {
-      const source = stack(skeleton({ lines: 5 }));
-      detail.replaceChildren(header, source);
-      const side = sourceSide;
-      void fileSource(file, side).then(
-        (contents) => {
-          if (!detail.contains(source)) return;
-          const changedSource =
-            displayedSource?.file !== file || displayedSource.side !== side;
-          displayedSource = { file, side, text: contents };
-          if (changedSource && filter.value.trim()) drawList();
-          viewer = codeDiff({
-            label: file.filename,
-            hunks: codeFileLines(contents, side),
-            revision: side,
-            query: filter.value,
-          });
-          source.replaceChildren(
-            contents
-              ? viewer
-              : text({ text: t("reviewSourceEmpty"), tone: "subtle" }),
-          );
-          if (sourceJump) {
-            viewer.jumpMatch(sourceJump);
-            sourceJump = undefined;
-          }
-        },
-        (error: unknown) => {
-          if (!detail.contains(source)) return;
-          const message =
-            error instanceof Error &&
-            [t("reviewSourceLarge"), t("reviewSourceBinary")].includes(
-              error.message,
-            )
-              ? error.message
-              : t("reviewSourceFailed");
-          source.replaceChildren(
-            notice({ text: message, tone: "info", action: external() }),
-          );
-        },
-      );
+    if (!split) {
+      renderDiff(patch);
       return;
     }
-    const editor = stack();
-    const diff = hunks.length
-      ? codeDiff({
-          label: file.filename,
-          hunks,
-          split,
-          sides: { old: t("reviewBefore"), new: t("reviewAfter") },
-          query: filter.value,
-          lineAction: mayReview
-            ? (line, side) => {
-                const address = anchor(line, side);
-                if (address.line === undefined) return;
-                const number = address.line;
-                const label = t("reviewAddLine", { line: number });
-                const action = button({
-                  label,
-                  icon: "plus",
-                  iconOnly: true,
-                  size: "sm",
-                  variant: "ghost",
-                  onClick: () => {
-                    if (sending || outdated) return;
-                    const key = keyFor(file.filename, number, address.side);
-                    const previous = drafts.get(key);
-                    editing = true;
-                    updateSubmit();
-                    const field = textArea({
-                      label,
-                      value: previous?.body ?? "",
-                      rows: 3,
-                    });
-                    editor.replaceChildren(
-                      field.el,
-                      row(
-                        button({
-                          label: t("reviewSaveDraft"),
-                          size: "sm",
-                          onClick: () => {
-                            if (sending || outdated || !field.value.trim())
-                              return;
-                            drafts.set(key, {
-                              path: file.filename,
-                              line: number,
-                              side: address.side,
-                              body: field.value.trim(),
-                            });
-                            updateSubmit();
-                            const scroll = diff?.scrollTop ?? 0;
-                            drawFile();
-                            const next =
-                              detail.querySelector<HTMLElement>(
-                                ".bui-code-diff",
-                              );
-                            if (next) {
-                              next.scrollTop = scroll;
-                              next.focus();
-                            }
-                          },
-                        }),
-                        button({
-                          label: t("reviewCancel"),
-                          size: "sm",
-                          variant: "ghost",
-                          onClick: () => {
-                            editor.replaceChildren();
-                            editing = false;
-                            updateSubmit();
-                            action.focus();
-                          },
-                        }),
-                      ),
-                    );
-                    field.focus();
-                  },
-                });
-                action.classList.add("gh-review-line-action");
-                return action;
-              }
-            : undefined,
-          annotation: (line, side) => {
-            const address = anchor(line, side);
-            if (address.line === undefined) return;
-            const key = keyFor(file.filename, address.line, address.side);
-            const existing = comments.get(key) ?? [];
-            const draft = drafts.get(key);
-            if (!existing.length && !draft) return;
-            const notes = stack(
-              ...existing.map((comment) =>
-                stack(
-                  link({
-                    text: comment.user?.login ?? t("reviewComment"),
-                    href: comment.html_url,
-                  }),
-                  commentText(comment.body),
-                ),
-              ),
-            );
-            notes.classList.add("gh-review-notes");
-            if (draft)
-              notes.append(
-                stack(
-                  text({ text: t("reviewDraft"), weight: "semibold" }),
-                  commentText(draft.body),
-                  button({
-                    label: t("reviewRemoveDraft"),
+
+    body.append(skeleton({ lines: 5 }));
+    void Promise.all([
+      file.status === "added" ? "" : fileSource(file, "old"),
+      file.status === "removed" ? "" : fileSource(file, "new"),
+    ]).then(
+      ([before, after]) => {
+        if (!detail.contains(body)) return;
+        const previous = displayedSource?.file;
+        displayedSource = { file, before, after };
+        if (previous !== file && filter.value.trim()) drawList();
+        const aligned = alignFileDiff(patch, before, after);
+        if (aligned) renderDiff(aligned, undefined, true);
+        else renderDiff(patch, t("reviewSourceMismatch"));
+      },
+      (error: unknown) => {
+        if (!detail.contains(body)) return;
+        const message =
+          error instanceof Error &&
+          [t("reviewSourceLarge"), t("reviewSourceBinary")].includes(
+            error.message,
+          )
+            ? error.message
+            : t("reviewSourceFailed");
+        renderDiff(patch, message);
+      },
+    );
+
+    function renderDiff(
+      hunks: DiffHunk[],
+      sourceNotice?: string,
+      complete = false,
+    ) {
+      const commentable = new Set<string>();
+      if (complete) {
+        for (const { lines } of patch) {
+          for (const line of lines) {
+            if (line.oldLine !== undefined)
+              commentable.add(`LEFT:${line.oldLine}`);
+            if (line.newLine !== undefined)
+              commentable.add(`RIGHT:${line.newLine}`);
+          }
+        }
+      }
+      const editor = stack();
+      const diff = hunks.length
+        ? codeDiff({
+            label: file.filename,
+            hunks,
+            split,
+            sides: { old: t("reviewBefore"), new: t("reviewAfter") },
+            query: filter.value,
+            lineAction: mayReview
+              ? (line, side) => {
+                  const address = anchor(line, side);
+                  if (
+                    address.line === undefined ||
+                    (complete &&
+                      !commentable.has(`${address.side}:${address.line}`))
+                  )
+                    return;
+                  const number = address.line;
+                  const label = t("reviewAddLine", { line: number });
+                  const action = button({
+                    label,
+                    icon: "plus",
+                    iconOnly: true,
                     size: "sm",
                     variant: "ghost",
                     onClick: () => {
-                      if (sending) return;
-                      drafts.delete(key);
+                      if (sending || outdated) return;
+                      const key = keyFor(file.filename, number, address.side);
+                      const previous = drafts.get(key);
+                      editing = true;
                       updateSubmit();
-                      const scroll = diff?.scrollTop ?? 0;
-                      drawFile();
-                      const next =
-                        detail.querySelector<HTMLElement>(".bui-code-diff");
-                      if (next) {
-                        next.scrollTop = scroll;
-                        next.focus();
-                      }
+                      const field = textArea({
+                        label,
+                        value: previous?.body ?? "",
+                        rows: 3,
+                      });
+                      editor.replaceChildren(
+                        field.el,
+                        row(
+                          button({
+                            label: t("reviewSaveDraft"),
+                            size: "sm",
+                            onClick: () => {
+                              if (sending || outdated || !field.value.trim())
+                                return;
+                              drafts.set(key, {
+                                path: file.filename,
+                                line: number,
+                                side: address.side,
+                                body: field.value.trim(),
+                              });
+                              updateSubmit();
+                              drawFile({ scroll: diff.scrollTop, focus: true });
+                            },
+                          }),
+                          button({
+                            label: t("reviewCancel"),
+                            size: "sm",
+                            variant: "ghost",
+                            onClick: () => {
+                              editor.replaceChildren();
+                              editing = false;
+                              updateSubmit();
+                              action.focus();
+                            },
+                          }),
+                        ),
+                      );
+                      field.focus();
                     },
-                  }),
+                  });
+                  action.classList.add("gh-review-line-action");
+                  return action;
+                }
+              : undefined,
+            annotation: (line, side) => {
+              const address = anchor(line, side);
+              if (address.line === undefined) return;
+              const key = keyFor(file.filename, address.line, address.side);
+              const existing = comments.get(key) ?? [];
+              const draft = drafts.get(key);
+              if (!existing.length && !draft) return;
+              const notes = stack(
+                ...existing.map((comment) =>
+                  stack(
+                    link({
+                      text: comment.user?.login ?? t("reviewComment"),
+                      href: comment.html_url,
+                    }),
+                    commentText(comment.body),
+                  ),
                 ),
               );
-            return notes;
-          },
-        })
-      : notice({
-          text: t(
-            file.status === "renamed" && !file.additions && !file.deletions
-              ? "reviewOnlyRenamed"
-              : "reviewNoPatch",
-          ),
-          tone: "info",
-          action: external(),
-        });
-    if (hunks.length) {
-      viewer = diff as ReturnType<typeof codeDiff>;
-      const move = (
-        direction: -1 | 1,
-        label: string,
-        iconName: "chevron-up" | "chevron-down",
-      ) =>
-        button({
-          label,
-          icon: iconName,
-          iconOnly: true,
-          variant: "ghost",
-          size: "sm",
-          onClick: () => viewer?.jumpChange(direction),
-        });
-      const navigation = row(
-        move(-1, t("reviewPreviousChange"), "chevron-up"),
-        move(1, t("reviewNextChange"), "chevron-down"),
+              notes.classList.add("gh-review-notes");
+              if (draft)
+                notes.append(
+                  stack(
+                    text({ text: t("reviewDraft"), weight: "semibold" }),
+                    commentText(draft.body),
+                    button({
+                      label: t("reviewRemoveDraft"),
+                      size: "sm",
+                      variant: "ghost",
+                      onClick: () => {
+                        if (sending) return;
+                        drafts.delete(key);
+                        updateSubmit();
+                        drawFile({ scroll: diff.scrollTop, focus: true });
+                      },
+                    }),
+                  ),
+                );
+              return notes;
+            },
+          })
+        : notice({
+            text: t(
+              file.status === "renamed" && !file.additions && !file.deletions
+                ? "reviewOnlyRenamed"
+                : "reviewNoPatch",
+            ),
+            tone: "info",
+            action: external(),
+          });
+      if (hunks.length) {
+        viewer = diff as ReturnType<typeof codeDiff>;
+        const move = (
+          direction: -1 | 1,
+          label: string,
+          iconName: "chevron-up" | "chevron-down",
+        ) =>
+          button({
+            label,
+            icon: iconName,
+            iconOnly: true,
+            variant: "ghost",
+            size: "sm",
+            onClick: () => viewer?.jumpChange(direction),
+          });
+        const navigation = row(
+          move(-1, t("reviewPreviousChange"), "chevron-up"),
+          move(1, t("reviewNextChange"), "chevron-down"),
+        );
+        navigation.classList.add("gh-review-change-nav");
+        if (
+          hunks.some(({ lines }) =>
+            lines.some(
+              (line) => line.kind === "added" || line.kind === "removed",
+            ),
+          )
+        )
+          tools.append(navigation);
+      }
+      const changes = hunks
+        .flatMap((hunk) => hunk.lines)
+        .reduce(
+          (n, line) =>
+            n + Number(line.kind === "added" || line.kind === "removed"),
+          0,
+        );
+      body.replaceChildren(
+        editor,
+        ...(sourceNotice
+          ? [notice({ text: sourceNotice, tone: "info", action: external() })]
+          : !complete &&
+              hunks.length &&
+              changes < file.additions + file.deletions
+            ? [
+                notice({
+                  text: t("reviewPartialPatch"),
+                  tone: "warning",
+                  action: external(),
+                }),
+              ]
+            : []),
+        ...(!sourceNotice || hunks.length ? [diff] : []),
       );
-      navigation.classList.add("gh-review-change-nav");
-      tools.insertBefore(navigation, fullToggle);
+      if (viewer) {
+        viewer.scrollTop = position.scroll ?? 0;
+        if (position.firstChange) viewer.jumpChange(1);
+        if (sourceJump) {
+          viewer.jumpMatch(sourceJump);
+          sourceJump = undefined;
+        }
+        if (position.focus) viewer.focus();
+      }
     }
-    const changes = hunks
-      .flatMap((hunk) => hunk.lines)
-      .reduce(
-        (n, line) =>
-          n + Number(line.kind === "added" || line.kind === "removed"),
-        0,
-      );
-    detail.replaceChildren(
-      header,
-      editor,
-      ...(hunks.length && changes < file.additions + file.deletions
-        ? [
-            notice({
-              text: t("reviewPartialPatch"),
-              tone: "warning",
-              action: external(),
-            }),
-          ]
-        : []),
-      diff,
-    );
   }
 
   async function loadComments() {
@@ -903,7 +898,8 @@ function renderFiles(
         next = response.more;
       }
       for (const [key, group] of received) comments.set(key, group);
-      if (!editing && !detail.contains(document.activeElement)) drawFile();
+      if (!editing && !detail.contains(document.activeElement))
+        drawFile({ scroll: viewer?.scrollTop });
       commentStatus.replaceChildren(
         ...(next
           ? [
@@ -947,7 +943,7 @@ function renderFiles(
     actions,
   );
   header.classList.add("gh-review-header");
-  const fileOptions = row(statusFilter.el, sort.el);
+  const fileOptions = row(statusMenu, sortMenu);
   fileOptions.classList.add("gh-review-file-options");
   const sidebar = stack(fileOptions, list);
   sidebar.classList.add("gh-review-sidebar");

@@ -191,15 +191,9 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--barynt-space-1);
 }
-.gh-review-file-options .bui-field {
-  min-width: 0;
-}
-.gh-review-file-options .bui-select {
+.gh-review-file-options .bui-menu-trigger {
   width: 100%;
-  min-height: var(--barynt-size-control-sm);
-  padding-inline-start: var(--barynt-space-2);
-  font-size: var(--barynt-font-size-xs);
-  text-overflow: ellipsis;
+  padding-inline: var(--barynt-space-2);
 }
 .gh-review .gh-review-change-nav {
   flex-wrap: nowrap;

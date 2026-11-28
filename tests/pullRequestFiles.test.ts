@@ -18,7 +18,7 @@ afterEach(async () => {
 });
 
 const patch =
-  "@@ -10,2 +13,2 @@\n-old\n+new\n context\n@@ -25 +27,0 @@\n-gone\n\\ No newline at end of file";
+  "@@ -10,2 +10,2 @@\n-old\n+new\n context\n@@ -25 +24,0 @@\n-gone\n\\ No newline at end of file";
 const pr: PullRequest = {
   kind: "pull_request",
   repo: "acme/web",
@@ -57,10 +57,17 @@ function view() {
         } else if (url.pathname.includes("/compare/")) {
           data = { merge_base_commit: { sha: "merge-base" } };
         } else if (url.pathname.includes("/contents/")) {
-          const content =
-            url.searchParams.get("ref") === "merge-base"
-              ? "original source\ncontext outside the patch\n"
-              : "updated source\ncontext outside the patch\n";
+          const before = url.searchParams.get("ref") === "merge-base";
+          const content = url.pathname.endsWith("asset.png")
+            ? "\0"
+            : [
+                ...Array.from({ length: 9 }, (_, i) => `prefix ${i + 1}`),
+                before ? "old" : "new",
+                "context",
+                ...Array.from({ length: 13 }, (_, i) => `middle ${i + 1}`),
+                ...(before ? ["gone"] : []),
+                "context outside the patch",
+              ].join("\n") + "\n";
           data = {
             type: "file",
             size: content.length,
@@ -127,8 +134,8 @@ it("parses old and new line numbers across hunks and keeps the no-newline marker
   expect(hunks.map((hunk) => hunk.lines)).toEqual([
     [
       { kind: "removed", oldLine: 10, text: "old" },
-      { kind: "added", newLine: 13, text: "new" },
-      { kind: "context", oldLine: 11, newLine: 14, text: "context" },
+      { kind: "added", newLine: 10, text: "new" },
+      { kind: "context", oldLine: 11, newLine: 11, text: "context" },
     ],
     [
       { kind: "removed", oldLine: 25, text: "gone" },
@@ -158,12 +165,15 @@ it("shows split diffs, filters files and sends inline drafts with a personal rev
     root.querySelector(".bui-code-diff-annotation")?.textContent,
   ).toContain("Existing comment");
   byText("Split")?.click();
+  await settle();
   expect(
     root.querySelector(".bui-code-diff-added")?.previousElementSibling
       ?.textContent,
   ).toContain("old");
   root
-    .querySelector<HTMLButtonElement>('[aria-label="Comment on line 13"]')
+    .querySelector<HTMLButtonElement>(
+      '.bui-code-diff-added [aria-label="Comment on line 10"]',
+    )
     ?.click();
   const draft = root.querySelector<HTMLTextAreaElement>(
     ".gh-review-detail textarea",
@@ -171,6 +181,7 @@ it("shows split diffs, filters files and sends inline drafts with a personal rev
   expect(draft).not.toBeNull();
   if (draft) draft.value = "Could this use a clearer name?";
   byText("Save draft comment")?.click();
+  await settle();
   expect(root.textContent).toContain("1 draft line comment");
 
   const search = root.querySelector<HTMLInputElement>('input[type="search"]');
@@ -180,7 +191,8 @@ it("shows split diffs, filters files and sends inline drafts with a personal rev
   }
   expect(root.querySelectorAll(".gh-review-file")).toHaveLength(1);
   root.querySelector<HTMLButtonElement>(".gh-review-file")?.click();
-  expect(root.textContent).toContain("GitHub has no text diff for this file");
+  await settle();
+  expect(root.textContent).toContain("This is a binary file");
 
   byText("Submit review")?.click();
   const review = root.querySelector(".gh-review-submit");
@@ -201,7 +213,7 @@ it("shows split diffs, filters files and sends inline drafts with a personal rev
         comments: [
           {
             path: "src/change.ts",
-            line: 13,
+            line: 10,
             side: "RIGHT",
             body: "Could this use a clearer name?",
           },
@@ -221,16 +233,19 @@ it("opens complete revisions and searches beyond the diff context", async () => 
       ".gh-review > .bui-stack > .gh-review-search-bar .gh-review-filter",
     ),
   ).not.toBeNull();
-  byText("Full file")?.click();
+  byText("Split")?.click();
   await settle();
-  expect(root.querySelector(".bui-code-diff")?.textContent).toContain(
-    "updated source",
-  );
-  byText("Before")?.click();
-  await settle();
-  expect(root.querySelector(".bui-code-diff")?.textContent).toContain(
-    "original source",
-  );
+  expect(byText("Full file")).toBeUndefined();
+  const diff = root.querySelector(".bui-code-diff");
+  expect(diff?.querySelector("thead")?.textContent).toBe("BeforeAfter");
+  expect(diff?.textContent).toContain("prefix 1");
+  expect(diff?.textContent).toContain("context outside the patch");
+  expect(diff?.querySelectorAll("tr[data-change]")).toHaveLength(2);
+  expect(
+    diff
+      ?.querySelector(".bui-code-diff-line:has(code)")
+      ?.querySelector("button"),
+  ).toBeNull();
 
   const query = root.querySelector<HTMLInputElement>('input[type="search"]');
   if (!query) throw new Error("Missing review search");
@@ -245,16 +260,21 @@ it("opens complete revisions and searches beyond the diff context", async () => 
 it("filters file statuses and sorts by number of changes", async () => {
   const { root } = view();
   await settle();
-  const [filter, sort] = root.querySelectorAll<HTMLSelectElement>(
-    ".gh-review-file-options select",
+  const sort = root.querySelector<HTMLButtonElement>(
+    'button[aria-label="Sort files"]',
   );
-  sort.value = "changes";
-  sort.dispatchEvent(new win.Event("change") as unknown as Event);
+  sort?.click();
+  root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[1]?.click();
+  expect(sort?.textContent).toBe("By size");
   expect(root.querySelector(".gh-review-file")?.getAttribute("title")).toBe(
     "src/change.ts",
   );
-  filter.value = "added";
-  filter.dispatchEvent(new win.Event("change") as unknown as Event);
+  const filter = root.querySelector<HTMLButtonElement>(
+    'button[aria-label="Filter files"]',
+  );
+  filter?.click();
+  root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[1]?.click();
+  expect(filter?.textContent).toBe("Added");
   expect(root.querySelectorAll(".gh-review-file")).toHaveLength(1);
   expect(root.querySelector(".gh-review-file")?.getAttribute("title")).toBe(
     "asset.png",
