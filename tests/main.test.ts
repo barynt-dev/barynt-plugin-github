@@ -212,6 +212,9 @@ describe("the GitHub plugin", () => {
                   : {
                       id: 42,
                       name: "CI run",
+                      path: ".github/workflows/build.yml@refs/heads/feature/logs",
+                      head_branch: "feature/logs",
+                      head_sha: "abcd1234",
                       status: "completed",
                       conclusion: "success",
                     },
@@ -255,6 +258,11 @@ describe("the GitHub plugin", () => {
       ).toBe("success");
       press("Build job");
       await settle();
+      const workflowFile = root.querySelector("a.bui-link");
+      expect(workflowFile?.textContent).toBe("build.yml");
+      expect(workflowFile?.getAttribute("href")).toBe(
+        "https://github.com/acme/web/blob/abcd1234/.github/workflows/build.yml",
+      );
       const step = root.querySelector(".bui-logstep");
       expect(step?.textContent).toContain("Checkout");
       expect(step?.hasAttribute("open")).toBe(false);

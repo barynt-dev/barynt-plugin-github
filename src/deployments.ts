@@ -1242,8 +1242,7 @@ const logMissing = (missing: "running" | "gone" | "denied" | "large") =>
  *  where it ran, how long — and on the right what to do with its log. */
 function jobHead(
   job: Job,
-  where: string | null,
-  workflow: string | null,
+  deployment: Deployment,
   actions: HTMLElement[] = [],
 ): HTMLElement {
   const title = row(
@@ -1252,14 +1251,23 @@ function jobHead(
   );
   title.style.alignItems = "center";
   title.style.flexWrap = "wrap";
+  const { workflow, workflowFile, workflowFileUrl, environment } = deployment;
+  const location =
+    workflowFile && workflowFileUrl
+      ? link({ text: workflowFile, href: workflowFileUrl })
+      : (workflowFile ?? environment);
   const facts = [
-    workflow,
-    where,
+    workflow ?? "",
+    location,
     duration(job.startedAt, job.completedAt),
   ].filter(Boolean);
   const left = stack(
     title,
-    text({ text: facts.join(" · "), size: "xs", tone: "subtle" }),
+    text({
+      text: facts.flatMap((fact, index) => (index ? [" · ", fact] : [fact])),
+      size: "xs",
+      tone: "subtle",
+    }),
   );
   left.style.gap = "0.25rem";
   left.style.flex = "1";
@@ -1304,9 +1312,8 @@ export async function renderLog(
   host: WindowHost,
 ): Promise<void> {
   const state = jobStep(job.status, job.conclusion);
-  const where = d.workflowFile ?? d.environment;
   backTo(host, back);
-  const headSlot = stack(jobHead(job, where, d.workflow ?? null));
+  const headSlot = stack(jobHead(job, d));
   const logSlot = stack(skeleton({ lines: 4 }));
   const body = stack(headSlot, logSlot);
   body.style.gap = "0.75rem";
@@ -1328,7 +1335,7 @@ export async function renderLog(
         size: "sm",
         onClick: () => {
           const fullBody = stack(
-            jobHead(job, where, d.workflow ?? null, [
+            jobHead(job, d, [
               downloadButton(job, logText, host),
               logMenu(api, d.repo, job, logText, host),
             ]),
@@ -1346,7 +1353,7 @@ export async function renderLog(
       });
       actions.unshift(fullLog);
     }
-    headSlot.replaceChildren(jobHead(job, where, d.workflow ?? null, actions));
+    headSlot.replaceChildren(jobHead(job, d, actions));
     logSlot.replaceChildren(
       "text" in log
         ? job.steps.length

@@ -82,6 +82,7 @@ export interface Deployment extends DeploymentRun {
   production: boolean;
   /** A workflow's run counted as a deployment: its file. */
   workflowFile?: string;
+  workflowFileUrl?: string;
   /** The ones before it, newest first. */
   history?: DeploymentRun[];
 }

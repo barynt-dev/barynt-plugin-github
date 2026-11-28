@@ -599,6 +599,7 @@ export interface WorkflowRun {
   name: string;
   /** Its file in `.github/workflows`, `ci.yml`. */
   file: string;
+  fileUrl?: string;
   status: string;
   conclusion: string | null;
   /** What started it: `push`, `pull_request`, `workflow_dispatch` … */
@@ -630,22 +631,36 @@ type RawRun = {
   html_url?: string | null;
 };
 
-const runOf = (repo: string, r: RawRun): WorkflowRun => ({
-  id: r.id,
-  name: r.name ?? r.path ?? "workflow",
-  file: (r.path ?? "").split("/").pop() ?? "",
-  status: r.status ?? "queued",
-  conclusion: r.conclusion ?? null,
-  event: r.event ?? "",
-  branch: r.head_branch ?? null,
-  sha: r.head_sha ?? null,
-  actor: r.triggering_actor?.login ?? r.actor?.login ?? null,
-  number: r.run_number ?? null,
-  startedAt: r.run_started_at ?? null,
-  updatedAt: r.updated_at ?? null,
-  url: r.html_url ?? null,
-  repo,
-});
+function runOf(repo: string, r: RawRun): WorkflowRun {
+  // The REST path can include the workflow's own ref after the filename.
+  const [, path = "", sourceRef] =
+    r.path?.match(/^(\.github\/workflows\/[^/]+?\.ya?ml)(?:@(.+))?$/i) ?? [];
+  const ref = sourceRef?.replace(/^refs\/(?:heads|tags)\//, "");
+  const revision =
+    ref && ref !== r.head_branch ? ref : (r.head_sha ?? ref ?? r.head_branch);
+  const encodePath = (value: string) =>
+    value.split("/").map(encodeURIComponent).join("/");
+  return {
+    id: r.id,
+    name: r.name ?? (path || "workflow"),
+    file: path.split("/").pop() ?? "",
+    ...(path &&
+      revision && {
+        fileUrl: `https://github.com/${encodePath(repo)}/blob/${encodePath(revision)}/${encodePath(path)}`,
+      }),
+    status: r.status ?? "queued",
+    conclusion: r.conclusion ?? null,
+    event: r.event ?? "",
+    branch: r.head_branch ?? null,
+    sha: r.head_sha ?? null,
+    actor: r.triggering_actor?.login ?? r.actor?.login ?? null,
+    number: r.run_number ?? null,
+    startedAt: r.run_started_at ?? null,
+    updatedAt: r.updated_at ?? null,
+    url: r.html_url ?? null,
+    repo,
+  };
+}
 
 /** The workflow runs on a branch, newest first. */
 export async function branchRuns(
