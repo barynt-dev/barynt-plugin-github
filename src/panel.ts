@@ -761,7 +761,7 @@ export async function renderDevelopment(
   // the quiet heads a little closer to what they head.
   const panel = stack(...parts);
   panel.style.padding = "0.25rem 0 0.5rem";
-  panel.style.gap = "0.625rem";
+  panel.style.gap = "var(--barynt-space-1)";
   el.replaceChildren(panel);
   if (prOpen) loadTiming(shown);
 }
