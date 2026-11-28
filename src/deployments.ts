@@ -1276,6 +1276,7 @@ function jobLogView(log: string, job: Job, label: string): HTMLElement {
   return logView({
     sections: stepSections(log, job.steps),
     tools: true,
+    bulkFold: false,
     maxHeight: 420,
     label,
   });
