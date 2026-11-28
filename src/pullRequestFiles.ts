@@ -3,6 +3,7 @@ import {
   alignFileDiff,
   badge,
   button,
+  checkbox,
   codeDiff,
   type DiffHunk,
   type DiffLine,
@@ -17,7 +18,6 @@ import {
   pathChange,
   progressBar,
   row,
-  segmentedControl,
   select,
   skeleton,
   splitPane,
@@ -193,28 +193,11 @@ function renderFiles(
   });
   const fileNavigation = row(previousFile, filePosition, nextFile);
   fileNavigation.classList.add("gh-review-file-nav");
-  const viewedControl = row();
-  viewedControl.classList.add("gh-review-viewed-control");
-  const filter = textField({
-    label: t("reviewSearch"),
-    hideLabel: true,
-    placeholder: t("reviewSearch"),
-    type: "search",
-    onInput: () => {
-      drawList();
-      searchActions.hidden = !filter.value.trim();
-      if (searchTimer) clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => {
-        searchTimer = undefined;
-        if (!list.isConnected) return;
-        if (!editing) drawFile();
-        void loadPages(true);
-      }, 160);
-    },
-    onEnter: () => moveMatch(1),
+  const viewedControl = checkbox({
+    label: t("reviewViewed"),
+    onChange: () => toggleViewed(),
   });
-  filter.el.classList.add("gh-review-filter");
-  filter.el.append(icon("search", { size: 15 }));
+  viewedControl.el.classList.add("gh-review-viewed-control");
   const searchActions = row(
     button({
       label: t("reviewPreviousMatch"),
@@ -235,8 +218,55 @@ function renderFiles(
   );
   searchActions.classList.add("gh-review-search-actions");
   searchActions.hidden = true;
-  const searchBar = row(filter.el, searchActions);
-  searchBar.classList.add("gh-review-search-bar");
+  const filter = textField({
+    label: t("reviewSearch"),
+    hideLabel: true,
+    placeholder: t("reviewSearchPlaceholder"),
+    type: "search",
+    leadingIcon: "search",
+    trailing: searchActions,
+    onInput: () => {
+      drawList();
+      searchActions.hidden = !filter.value.trim();
+      if (searchTimer) clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        searchTimer = undefined;
+        if (!list.isConnected) return;
+        if (!editing) drawFile();
+        void loadPages(true);
+      }, 160);
+    },
+    onEnter: () => moveMatch(1),
+  });
+  filter.el.classList.add("gh-review-filter");
+
+  const layoutMenu = menuButton({
+    label: t("reviewDiffLayout"),
+    text: t("reviewDiffCompact"),
+    items: () => [
+      {
+        label: t("reviewUnified"),
+        ...(!split && { icon: "check" as const }),
+        onClick: () => selectDiffLayout(false),
+      },
+      {
+        label: t("reviewSplit"),
+        ...(split && { icon: "check" as const }),
+        onClick: () => selectDiffLayout(true),
+      },
+    ],
+  });
+  layoutMenu.classList.add("gh-review-layout-menu");
+
+  function selectDiffLayout(next: boolean) {
+    if (editing || split === next) return;
+    split = next;
+    sourceJump = undefined;
+    layoutMenu.setText(t(split ? "reviewSplit" : "reviewDiffCompact"));
+    if (filter.value.trim()) drawList();
+    drawFile({ firstChange: split });
+    layoutMenu.focus();
+  }
 
   function moveMatch(direction: -1 | 1) {
     const query = filter.value.trim().toLowerCase();
@@ -530,6 +560,8 @@ function renderFiles(
           count: filtered ? matches.length : revision.changed_files,
         })
       : "–";
+    fileNavigation.hidden =
+      !matches.length || (matches.length === 1 && position === 0);
     previousFile.disabled = !matches.length || position === 0;
     nextFile.disabled = !matches.length || position === matches.length - 1;
     const total = revision.changed_files;
@@ -545,24 +577,8 @@ function renderFiles(
       .querySelector('[role="progressbar"]')
       ?.setAttribute("aria-label", caption);
     progressBox.replaceChildren(viewCount, meter);
-    if (!selected) return;
-    const isViewed = viewed.has(selected.filename);
-    const markLabel = t(isViewed ? "reviewViewed" : "reviewMarkViewed");
-    const mark = button({
-      label: markLabel,
-      icon: "check",
-      size: "sm",
-      variant: isViewed ? "secondary" : "ghost",
-      onClick: () => toggleViewed(),
-    });
-    mark.setAttribute("aria-pressed", String(isViewed));
-    mark.setAttribute("aria-label", markLabel);
-    mark.title = markLabel;
-    mark.lastChild?.remove();
-    const markText = text({ text: markLabel, inline: true });
-    markText.classList.add("gh-review-viewed-label");
-    mark.append(markText);
-    viewedControl.replaceChildren(mark);
+    viewedControl.value = Boolean(selected && viewed.has(selected.filename));
+    viewedControl.disabled = !selected || outdated;
   }
 
   function toggleViewed() {
@@ -571,7 +587,7 @@ function renderFiles(
     if (viewed.has(path)) viewed.delete(path);
     else viewed.add(path);
     drawList();
-    viewedControl.querySelector("button")?.focus();
+    viewedControl.focus();
     const record = { revision: revisionKey(revision), files: [...viewed] };
     saveProgress = saveProgress
       .then(() => api.storage.personal.set(progress.key, record))
@@ -842,26 +858,6 @@ function renderFiles(
     const file = selected;
     editing = false;
     updateSubmit();
-    const mode = segmentedControl({
-      label: t("reviewDiffLayout"),
-      hideLabel: true,
-      options: [
-        { value: "unified", label: t("reviewUnified") },
-        { value: "split", label: t("reviewSplit") },
-      ],
-      value: split ? "split" : "unified",
-      onChange: (value) => {
-        if (editing) {
-          mode.value = split ? "split" : "unified";
-          return;
-        }
-        split = value === "split";
-        sourceJump = undefined;
-        if (filter.value.trim()) drawList();
-        drawFile({ firstChange: split });
-        detail.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
-      },
-    });
     const patch = file.patch ? parseUnifiedDiff(file.patch) : [];
     const previousPath = file.previous_filename;
     const pathOnly =
@@ -879,6 +875,8 @@ function renderFiles(
           text: t(moved ? "reviewMoved" : state.label),
           tone: state.tone,
         }),
+      (file.additions > 0 || file.deletions > 0) &&
+        diffStat({ added: file.additions, removed: file.deletions }),
     );
     title.title = file.filename;
     const identity = stack(
@@ -888,16 +886,14 @@ function renderFiles(
         text({ text: folder, tone: "subtle", size: "xs" }),
     );
     identity.classList.add("gh-review-identity");
-    const tools = row(
-      (file.additions > 0 || file.deletions > 0) &&
-        diffStat({ added: file.additions, removed: file.deletions }),
-      mode.el,
-    );
-    tools.classList.add("gh-review-file-tools");
-    const header = row(identity, row(fileNavigation, viewedControl));
+    const tools = row(layoutMenu);
+    tools.classList.add("gh-review-diff-tools");
+    const fileActions = row(fileNavigation, viewedControl.el, tools);
+    fileActions.classList.add("gh-review-file-tools");
+    const header = row(identity, fileActions);
     header.classList.add("gh-review-file-heading");
     const body = stack();
-    detail.replaceChildren(header, tools, body);
+    detail.replaceChildren(header, body);
     viewer = undefined;
     if (!split) {
       renderDiff(patch);
@@ -1094,14 +1090,8 @@ function renderFiles(
           move(1, t("reviewNextChange"), "chevron-down"),
         );
         navigation.classList.add("gh-review-change-nav");
-        if (
-          hunks.some(({ lines }) =>
-            lines.some(
-              (line) => line.kind === "added" || line.kind === "removed",
-            ),
-          )
-        )
-          tools.append(navigation);
+        if (viewer.querySelectorAll("[data-change]").length > 1)
+          tools.prepend(navigation);
       }
       const changes = hunks
         .flatMap((hunk) => hunk.lines)
@@ -1219,14 +1209,12 @@ function renderFiles(
   if (more && revision.changed_files <= 90) void loadPages(true, true);
   const ghLink = external();
   ghLink.classList.add("gh-review-external");
-  const ghLabel = document.createElement("span");
-  ghLabel.textContent = t("reviewFilesOnGitHub");
-  ghLink.setAttribute("aria-label", ghLabel.textContent);
-  ghLink.title = ghLabel.textContent;
-  ghLink.replaceChildren(icon("external-link", { size: 14 }), ghLabel);
-  const actions = row(ghLink, ...(mayReview ? [draftCount, reviewToggle] : []));
+  ghLink.setAttribute("aria-label", t("reviewFilesOnGitHub"));
+  ghLink.title = t("reviewFilesOnGitHub");
+  ghLink.replaceChildren(icon("external-link", { size: 16 }));
+  const actions = row(...(mayReview ? [reviewToggle] : []), ghLink);
   actions.classList.add("gh-review-actions");
-  const header = row(searchBar, actions);
+  const header = row(filter.el, actions);
   header.classList.add("gh-review-header");
   const fileOptions = row(statusMenu, sortMenu);
   fileOptions.classList.add("gh-review-file-options");
@@ -1261,6 +1249,7 @@ function renderFiles(
   const columns = splitPane({ sidebar, content: detail });
   return stack(
     header,
+    ...(mayReview ? [draftCount] : []),
     status,
     commentStatus,
     ...(mayReview ? [review] : []),

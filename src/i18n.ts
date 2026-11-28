@@ -140,6 +140,8 @@ const en = {
   prOverview: "Overview",
   reviewFiles: "Files",
   reviewSearch: "Search files and code changes",
+  reviewSearchPlaceholder: "Files and code",
+  reviewDiffCompact: "Compact",
   reviewPreviousMatch: "Previous match",
   reviewNextMatch: "Next match",
   reviewAllStatuses: "All statuses",
@@ -157,7 +159,6 @@ const en = {
   reviewFilePosition: "{current} / {count}",
   reviewViewedCount: "{count} of {total} viewed",
   reviewViewed: "Viewed",
-  reviewMarkViewed: "Mark viewed",
   reviewProgressSaveFailed:
     "Review progress could only be saved for this window.",
   reviewLoadingFiles: "Loading files…",
@@ -544,6 +545,8 @@ export const t = translator({
     prOverview: "Übersicht",
     reviewFiles: "Dateien",
     reviewSearch: "Dateien und Codeänderungen suchen",
+    reviewSearchPlaceholder: "Dateien und Code",
+    reviewDiffCompact: "Kompakt",
     reviewPreviousMatch: "Vorheriger Treffer",
     reviewNextMatch: "Nächster Treffer",
     reviewAllStatuses: "Alle Status",
@@ -561,7 +564,6 @@ export const t = translator({
     reviewFilePosition: "{current} / {count}",
     reviewViewedCount: "{count} von {total} gesehen",
     reviewViewed: "Gesehen",
-    reviewMarkViewed: "Als gesehen markieren",
     reviewProgressSaveFailed:
       "Der Review-Fortschritt konnte nur für dieses Fenster gespeichert werden.",
     reviewLoadingFiles: "Dateien werden geladen…",

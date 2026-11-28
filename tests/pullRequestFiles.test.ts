@@ -157,6 +157,11 @@ const byMenuText = (root: HTMLElement, label: string) =>
     (item) => item.textContent === label,
   );
 
+function chooseSplit(root: HTMLElement) {
+  root.querySelector<HTMLButtonElement>(".gh-review-layout-menu")?.click();
+  byMenuText(root, "Split")?.click();
+}
+
 it("parses old and new line numbers across hunks and keeps the no-newline marker", () => {
   const hunks = parseUnifiedDiff(patch);
   expect(hunks.map((hunk) => hunk.lines)).toEqual([
@@ -192,7 +197,7 @@ it("shows split diffs, filters files and sends inline drafts with a personal rev
   expect(
     root.querySelector(".bui-code-diff-annotation")?.textContent,
   ).toContain("Existing comment");
-  byText("Split")?.click();
+  chooseSplit(root);
   await settle();
   expect(
     root.querySelector(".bui-code-diff-added")?.previousElementSibling
@@ -257,11 +262,13 @@ it("opens complete revisions and searches beyond the diff context", async () => 
   const { root, byText } = view();
   await settle();
   expect(
-    root.querySelector(
-      ".gh-review-header .gh-review-search-bar .gh-review-filter",
-    ),
+    root.querySelector(".gh-review-header .bui-input-frame"),
   ).not.toBeNull();
-  byText("Split")?.click();
+  const searchActions = root.querySelector<HTMLElement>(
+    ".bui-input-frame .gh-review-search-actions",
+  );
+  expect(searchActions?.hidden).toBe(true);
+  chooseSplit(root);
   await settle();
   expect(byText("Full file")).toBeUndefined();
   const diff = root.querySelector(".bui-code-diff");
@@ -280,6 +287,7 @@ it("opens complete revisions and searches beyond the diff context", async () => 
   query.value = "outside";
   query.dispatchEvent(new win.Event("input") as unknown as Event);
   await new Promise((resolve) => setTimeout(resolve, 180));
+  expect(searchActions?.hidden).toBe(false);
   expect(root.querySelector("mark.bui-code-diff-match")?.textContent).toBe(
     "outside",
   );
@@ -310,7 +318,7 @@ it("filters file statuses and sorts by number of changes", async () => {
 });
 
 it("shows both paths for a rename in the compact and split views", async () => {
-  const { root, byText } = view(true);
+  const { root } = view(true);
   await settle();
   root
     .querySelector<HTMLButtonElement>('.gh-review-file[data-status="renamed"]')
@@ -325,7 +333,7 @@ it("shows both paths for a rename in the compact and split views", async () => {
   ).toEqual(["notes", "guides"]);
   expect(root.textContent).toContain("Moved");
   expect(root.textContent).toContain("File contents unchanged.");
-  byText("Split")?.click();
+  chooseSplit(root);
   await settle();
   const headers = root.querySelectorAll(".bui-code-diff-versions th");
   expect([...headers].map((th) => th.textContent)).toEqual([
@@ -357,7 +365,7 @@ it("groups files by directory and moves between them without opening every folde
 });
 
 it("restores personal progress for the current revision and filters viewed files", async () => {
-  const { root, progressWrites, byText } = view(false, {
+  const { root, progressWrites } = view(false, {
     revision: "base:head-before",
     files: ["src/change.ts"],
   });
@@ -377,7 +385,9 @@ it("restores personal progress for the current revision and filters viewed files
   root
     .querySelector<HTMLButtonElement>('button[aria-label="Next file"]')
     ?.click();
-  byText("Mark viewed")?.click();
+  root
+    .querySelector<HTMLInputElement>(".gh-review-viewed-control input")
+    ?.click();
   await settle();
   expect(
     root.querySelector("[role=progressbar]")?.getAttribute("aria-valuenow"),
