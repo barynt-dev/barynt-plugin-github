@@ -1,6 +1,5 @@
 import type { DownloadFile, ModalOptions, Plugin } from "@barynt/plugin-sdk";
 import {
-  accordion,
   badge,
   button,
   checkbox,
@@ -897,7 +896,7 @@ function stepIcon(step: StepState) {
           : ("circle-dashed" as const);
 }
 
-/** The run's jobs, grouped, the done groups folded; asked again while
+/** The run's jobs, with groups expanded by default; asked again while
  *  one runs. A click on a job shows its log. */
 export async function jobsBox(
   api: Api,
@@ -908,6 +907,7 @@ export async function jobsBox(
   back: () => void,
   slot: HTMLElement,
   host: WindowHost,
+  expandedGroups = new Map<string, boolean>(),
 ): Promise<void> {
   // Jobs the run skipped (`if:` false) aren't part of it.
   const jobs = (await runJobs(api, d.repo, runId))?.filter(
@@ -937,18 +937,23 @@ export async function jobsBox(
       onClick: () => void renderLog(api, el, d, job, back, host),
     };
   };
-  const groups = groupJobs(jobs);
-  const singles = groups.filter((group) => group.jobs.length === 1);
-  const grouped = groups.filter((group) => group.jobs.length > 1);
-  const items = grouped.map(({ name, jobs }) => {
+  const items = groupJobs(jobs).map(({ name, jobs }) => {
+    if (jobs.length === 1) return jobItem(jobs[0]);
     const state =
       jobStates.find((state) => jobs.some((job) => jobState(job) === state)) ??
       "neutral";
     return {
-      title: `${name} · ${t("jobCount", { count: jobs.length })}`,
+      label: `${name} · ${t("jobCount", { count: jobs.length })}`,
+      icon: stepIcon(
+        state === "cancelled" || state === "neutral" ? "pending" : state,
+      ),
       trailing: badge(jobStatusLook(state)),
-      content: navList({ items: jobs.map(jobItem) }),
-      open: state !== "success" && state !== "cancelled" && state !== "neutral",
+      meta: "",
+      group: {
+        items: jobs.map(jobItem),
+        open: expandedGroups.get(name) ?? true,
+        onToggle: (open: boolean) => expandedGroups.set(name, open),
+      },
     };
   });
   slot.replaceChildren(
@@ -958,16 +963,23 @@ export async function jobsBox(
       icon: "terminal",
       meta: t("jobsDone", { done: doneCount, all: jobs.length }),
     }),
-    ...(singles.length
-      ? [navList({ items: singles.map(({ jobs }) => jobItem(jobs[0])) })]
-      : []),
-    ...(items.length ? [accordion({ items })] : []),
+    navList({ items }),
   );
   // Still running: ask again.
   if (jobs.some((j) => j.status !== "completed"))
     setTimeout(() => {
       if (slot.isConnected)
-        void jobsBox(api, el, d, runId, false, back, slot, host);
+        void jobsBox(
+          api,
+          el,
+          d,
+          runId,
+          false,
+          back,
+          slot,
+          host,
+          expandedGroups,
+        );
     }, POLL_MS);
 }
 

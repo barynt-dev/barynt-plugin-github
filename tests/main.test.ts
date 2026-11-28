@@ -193,7 +193,7 @@ describe("the GitHub plugin", () => {
                           id: 8,
                           name: "Test (Chrome)",
                           status: "completed",
-                          conclusion: "failure",
+                          conclusion: "success",
                         },
                         {
                           id: 9,
@@ -233,11 +233,13 @@ describe("the GitHub plugin", () => {
       expect(
         jobRow?.querySelector(".bui-badge[data-tone=success]")?.textContent,
       ).toBe("Passed");
-      const group = root.querySelector("details");
-      expect(group?.open).toBe(true);
+      const group = root.querySelector("details.bui-nav-group");
+      expect(group?.closest("ul")).toBe(jobRow?.closest("ul"));
+      expect(group?.querySelectorAll("button.bui-nav-item")).toHaveLength(2);
+      expect(group?.hasAttribute("open")).toBe(true);
       expect(
         group?.querySelector("summary .bui-badge")?.getAttribute("data-tone"),
-      ).toBe("danger");
+      ).toBe("success");
       press("Build job");
       await settle();
       const step = root.querySelector(".bui-logstep");
