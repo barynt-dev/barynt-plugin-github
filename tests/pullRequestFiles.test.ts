@@ -661,6 +661,12 @@ it("skips the outcome picker and submits a comment for draft pull requests", asy
   byText("Submit review")?.click();
   const review = document.querySelector<HTMLDialogElement>("dialog[open]");
   if (!review) throw new Error("Missing review dialog");
+  const progress = review.querySelector(".gh-review-submit-progress");
+  expect(progress?.textContent).toContain("Files viewed");
+  expect(progress?.textContent).toContain("0 / 2");
+  expect(
+    progress?.querySelector('[role="progressbar"]')?.getAttribute("aria-label"),
+  ).toBe("0 of 2 files viewed");
   expect(review.querySelector(".gh-review-outcome")).toBeNull();
   const area = review.querySelector("textarea");
   if (!area) throw new Error("Missing summary");

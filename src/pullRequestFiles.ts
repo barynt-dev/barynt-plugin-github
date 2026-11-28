@@ -464,13 +464,39 @@ function renderFiles(
     ],
     onInput: () => updateSubmit(),
   });
-  const reviewProgress = text({ text: "", tone: "subtle", size: "xs" });
+  const reviewProgress = stack();
+  reviewProgress.classList.add("gh-review-submit-progress");
   const reviewDrafts = stack();
   reviewDrafts.classList.add("gh-review-draft-overview");
 
   function showReviewContext() {
     const total = Math.max(files.length, revision.changed_files);
-    reviewProgress.textContent = `#${number} · ${t("reviewViewedProgress", { viewed: viewed.size, total })}`;
+    reviewProgress.replaceChildren();
+    if (total > 0) {
+      const count = Math.min(viewed.size, total);
+      const label = row(
+        text({ text: t("reviewFilesViewed"), size: "xs", tone: "subtle" }),
+        text({
+          text: `${count} / ${total}`,
+          size: "xs",
+          weight: "semibold",
+          mono: true,
+        }),
+      );
+      label.classList.add("gh-review-submit-progress-label");
+      const meter = progressBar({
+        value: count,
+        max: total,
+        tone: count === total ? "success" : "primary",
+      });
+      meter
+        .querySelector('[role="progressbar"]')
+        ?.setAttribute(
+          "aria-label",
+          t("reviewViewedProgress", { viewed: count, total }),
+        );
+      reviewProgress.append(label, meter);
+    }
     const entries = [...drafts.values()];
     reviewDrafts.replaceChildren(
       ...(entries.length

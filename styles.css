@@ -215,6 +215,15 @@
 .gh-review-template-menu[hidden] {
   display: none;
 }
+.gh-review-submit-progress {
+  gap: var(--barynt-space-2);
+}
+.gh-review-submit-progress-label {
+  justify-content: space-between;
+}
+.gh-review-submit-progress .bui-progress-track {
+  height: 0.25rem;
+}
 .gh-review-dialog .gh-review-outcome .bui-options {
   gap: var(--barynt-space-1);
 }
