@@ -1271,13 +1271,10 @@ function jobHead(
   return head;
 }
 
-/** A job's log by its steps — or, without them (GitHub gave none), all
- *  of it. The full log has its own view. */
+/** The optional view of a job's log grouped by step. */
 function jobLogView(log: string, job: Job, label: string): HTMLElement {
   return logView({
-    ...(job.steps.length
-      ? { sections: stepSections(log, job.steps) }
-      : { lines: logLines(log) }),
+    sections: stepSections(log, job.steps),
     fold: true,
     tools: true,
     maxHeight: 420,
@@ -1289,15 +1286,13 @@ function jobLogView(log: string, job: Job, label: string): HTMLElement {
 function wholeLogView(log: string, label: string): HTMLElement {
   return logView({
     lines: logLines(log),
-    fold: true,
     tools: true,
-    maxHeight: "none",
+    maxHeight: 420,
     label,
   });
 }
 
-/** One job: which one, where; its log by steps once it has one — its
- *  steps while it runs, asked again. Back leads to the deployment. */
+/** Shows the complete log for a finished job and polls steps while it runs. */
 export async function renderLog(
   api: Api,
   el: HTMLElement,
@@ -1324,35 +1319,35 @@ export async function renderLog(
       ...(logText ? [downloadButton(job, logText, host)] : []),
       logMenu(api, d.repo, job, logText, host),
     ];
-    if (logText) {
-      const fullLog = button({
-        label: t("fullLog"),
+    if (logText && job.steps.length) {
+      const byStep = button({
+        label: t("logByStep"),
         variant: "secondary",
         size: "sm",
         onClick: () => {
-          const fullBody = stack(
+          const stepBody = stack(
             jobHead(job, where, d.workflow ?? null, [
               downloadButton(job, logText, host),
               logMenu(api, d.repo, job, logText, host),
             ]),
-            wholeLogView(logText, job.name),
+            jobLogView(logText, job, job.name),
           );
-          fullBody.style.gap = body.style.gap;
-          fullBody.style.padding = body.style.padding;
-          el.replaceChildren(fullBody);
+          stepBody.style.gap = body.style.gap;
+          stepBody.style.padding = body.style.padding;
+          el.replaceChildren(stepBody);
           backTo(host, () => {
             el.replaceChildren(body);
             backTo(host, back);
-            fullLog.focus();
+            byStep.focus();
           });
         },
       });
-      actions.unshift(fullLog);
+      actions.unshift(byStep);
     }
     headSlot.replaceChildren(jobHead(job, where, d.workflow ?? null, actions));
     logSlot.replaceChildren(
       "text" in log
-        ? jobLogView(log.text, job, job.name)
+        ? wholeLogView(log.text, job.name)
         : logMissing(log.missing),
     );
   } else {

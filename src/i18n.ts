@@ -241,7 +241,7 @@ const en = {
   logWhileRunning:
     "The log comes once the job is done — its steps update here.",
   copyLog: "Copy",
-  fullLog: "Full log",
+  logByStep: "Log by step",
   logActions: "More for this log",
   rawLog: "Raw log",
   downloadLog: "Download",
@@ -557,7 +557,7 @@ export const t = translator({
     logWhileRunning:
       "Das Log kommt, wenn der Job fertig ist — die Schritte aktualisieren sich hier.",
     copyLog: "Kopieren",
-    fullLog: "Vollständiges Log",
+    logByStep: "Log nach Schritten",
     logActions: "Mehr zu diesem Log",
     rawLog: "Raw-Log",
     downloadLog: "Herunterladen",

@@ -162,10 +162,10 @@ describe("the GitHub plugin", () => {
     expect(noToken.root.textContent).toContain("or keep your own token");
   });
 
-  it("shows a workflow job's full log in the same window and returns through both views", async () => {
+  it("opens a workflow job's scrollable full log by default", async () => {
     const root = document.createElement("div");
     document.body.append(root);
-    const log = "Checking out\nBuild finished";
+    const log = "##[group]Checking out\nBuild finished\n##[endgroup]";
     const host = createTestHost({
       root,
       context: {
@@ -249,20 +249,23 @@ describe("the GitHub plugin", () => {
       ).toBe("success");
       press("Build job");
       await settle();
-      const step = root.querySelector(".bui-logstep");
-      expect(step?.textContent).toContain("Checkout");
-      const callsBeforeFullLog = host.calls.length;
-
-      press("Full log");
-      expect(host.openedModals).toHaveLength(0);
+      const full = root.querySelector<HTMLElement>('[role="log"]');
+      expect(full?.style.maxHeight).toBe("420px");
+      expect(full?.textContent).toContain("Checking out");
+      expect(full?.textContent).toContain("Build finished");
+      expect(full?.querySelector("details")).toBeNull();
       expect(root.querySelector(".bui-logstep")).toBeNull();
-      expect(root.textContent).toContain("Checking out");
-      expect(root.textContent).toContain("Build finished");
-      expect(host.calls).toHaveLength(callsBeforeFullLog);
+      const callsBeforeStepView = host.calls.length;
 
+      press("Log by step");
+      expect(host.openedModals).toHaveLength(0);
+      expect(root.querySelector(".bui-logstep")?.textContent).toContain(
+        "Checkout",
+      );
+      expect(host.calls).toHaveLength(callsBeforeStepView);
       expect(host.back).toBeFunction();
       host.back?.();
-      expect(root.querySelector(".bui-logstep")).toBe(step);
+      expect(root.querySelector('[role="log"]')).toBe(full);
       expect(host.back).toBeFunction();
       host.back?.();
       await settle();
