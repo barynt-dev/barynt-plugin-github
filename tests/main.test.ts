@@ -238,7 +238,7 @@ describe("the GitHub plugin", () => {
       expect(group?.querySelectorAll("button.bui-nav-item")).toHaveLength(2);
       expect(group?.hasAttribute("open")).toBe(false);
       const toggle = group?.querySelector<HTMLElement>("summary");
-      expect(toggle?.querySelector(".bui-nav-disclosure")).not.toBeNull();
+      expect(toggle?.firstElementChild?.className).toBe("bui-nav-disclosure");
       expect(jobRow?.querySelector(".bui-nav-disclosure")).toBeNull();
       toggle?.click();
       expect(group?.hasAttribute("open")).toBe(true);
