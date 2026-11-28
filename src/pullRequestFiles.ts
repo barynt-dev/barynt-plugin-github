@@ -11,9 +11,11 @@ import {
   icon,
   link,
   menuButton,
+  navigationGroup,
   notice,
   parseUnifiedDiff,
   pathChange,
+  progressBar,
   row,
   segmentedControl,
   select,
@@ -36,6 +38,12 @@ import {
   submitPullReview,
 } from "./github";
 import { t } from "./i18n";
+import {
+  commonDirectory,
+  comparePaths,
+  fileExtension,
+  reviewFileTree,
+} from "./reviewFileTree";
 
 type Api = Plugin["api"];
 type Draft = {
@@ -68,15 +76,22 @@ export function pullRequestFiles(
     box.replaceChildren(skeleton({ lines: 4 }));
     try {
       const revision = await reviewRevision(api, pr.repo, pr.number);
-      const first = await pullReviewPage<PullRequestFile>(
-        api,
-        pr.repo,
-        pr.number,
-        "files",
-        1,
-      );
+      const key = await reviewProgressKey(pr.repo, pr.number);
+      const [first, saved] = await Promise.all([
+        pullReviewPage<PullRequestFile>(api, pr.repo, pr.number, "files", 1),
+        api.storage.personal
+          .get<{ revision: string; files: string[] }>(key)
+          .catch(() => null),
+      ]);
       box.replaceChildren(
-        renderFiles(api, pr, revision, first, external, onSubmitted),
+        renderFiles(api, pr, revision, first, external, onSubmitted, {
+          key,
+          paths:
+            saved?.revision === revisionKey(revision) &&
+            Array.isArray(saved.files)
+              ? saved.files.filter((file) => typeof file === "string")
+              : [],
+        }),
       );
     } catch {
       box.replaceChildren(
@@ -104,11 +119,16 @@ function renderFiles(
   first: { items: PullRequestFile[]; more: boolean },
   external: () => HTMLElement,
   onSubmitted: () => void,
+  progress: { key: string; paths: string[] },
 ): HTMLElement {
   const { repo, number } = pr;
   const files = [...first.items];
   const comments = new Map<string, ReviewComment[]>();
   const drafts = new Map<string, Draft>();
+  const viewed = new Set(progress.paths);
+  const openGroups = new Map<string, boolean>();
+  let saveProgress = Promise.resolve();
+  let onlyUnseen = false;
   const eventChoices = [
     { value: "COMMENT", label: t("reviewComment") },
     ...(!revision.draft
@@ -150,6 +170,31 @@ function renderFiles(
   list.setAttribute("aria-label", t("reviewFiles"));
   const detail = stack();
   detail.classList.add("gh-review-detail");
+  const progressBox = stack();
+  progressBox.classList.add("gh-review-progress");
+  const viewCount = text({ text: "", tone: "subtle", size: "xs" });
+  const filePosition = text({ text: "", tone: "subtle", size: "xs" });
+  filePosition.setAttribute("aria-live", "polite");
+  const previousFile = button({
+    label: t("reviewPreviousFile"),
+    icon: "chevron-left",
+    iconOnly: true,
+    size: "sm",
+    variant: "ghost",
+    onClick: () => navigateFile(-1),
+  });
+  const nextFile = button({
+    label: t("reviewNextFile"),
+    icon: "chevron-right",
+    iconOnly: true,
+    size: "sm",
+    variant: "ghost",
+    onClick: () => navigateFile(1),
+  });
+  const fileNavigation = row(previousFile, filePosition, nextFile);
+  fileNavigation.classList.add("gh-review-file-nav");
+  const viewedControl = row();
+  viewedControl.classList.add("gh-review-viewed-control");
   const filter = textField({
     label: t("reviewSearch"),
     hideLabel: true,
@@ -220,6 +265,7 @@ function renderFiles(
 
   const statusChoices = [
     { value: "", label: t("reviewAllStatuses") },
+    { value: "unseen", label: t("reviewOnlyUnseen") },
     ...Object.entries(fileStatus).map(([value, state]) => ({
       value,
       label: t(state.label),
@@ -229,6 +275,7 @@ function renderFiles(
     { value: "path", label: t("reviewSortPath") },
     { value: "changes", label: t("reviewSortChanges") },
     { value: "status", label: t("reviewSortStatus") },
+    { value: "type", label: t("reviewSortType") },
   ];
   const statusMenu = menuButton({
     label: t("reviewFileFilter"),
@@ -236,12 +283,15 @@ function renderFiles(
     items: () =>
       statusChoices.map(({ value, label }) => ({
         label,
-        ...(statusFilter === value && { icon: "check" as const }),
+        ...((onlyUnseen ? value === "unseen" : statusFilter === value) && {
+          icon: "check" as const,
+        }),
         onClick: () => {
-          statusFilter = value;
-          statusMenu.setText(label);
+          onlyUnseen = value === "unseen";
+          statusFilter = onlyUnseen ? "" : value;
+          statusMenu.setText(onlyUnseen ? t("reviewUnseenShort") : label);
           drawList();
-          if (statusFilter) void loadPages(true);
+          if (statusFilter || onlyUnseen) void loadPages(true);
         },
       })),
   });
@@ -388,6 +438,7 @@ function renderFiles(
     return files
       .filter(
         (file) =>
+          (!onlyUnseen || !viewed.has(file.filename)) &&
           (!status || file.status === status) &&
           (!query ||
             [
@@ -413,28 +464,130 @@ function renderFiles(
             a.status.localeCompare(b.status) ||
             a.filename.localeCompare(b.filename)
           );
-        return a.filename.localeCompare(b.filename);
+        if (sort === "type")
+          return (
+            fileExtension(a.filename).localeCompare(
+              fileExtension(b.filename),
+            ) || a.filename.localeCompare(b.filename)
+          );
+        return comparePaths(a.filename, b.filename);
       });
   }
 
-  function chooseFile(file: PullRequestFile) {
+  function chooseFile(file: PullRequestFile, reveal = false) {
+    if (editing && selected !== file) return;
     if (selected !== file) {
       selected = file;
       sourceJump = undefined;
       drawFile({ firstChange: split });
     }
+    if (reveal) {
+      for (const group of list.querySelectorAll<HTMLDetailsElement>(
+        "details[data-group]",
+      )) {
+        const key = group.dataset.group;
+        if (key !== undefined && belongsToGroup(file, key)) group.open = true;
+      }
+    }
     for (const sibling of list.querySelectorAll<HTMLButtonElement>(
       ".gh-review-file",
-    ))
-      sibling.setAttribute(
-        "aria-pressed",
-        String(sibling.title === file.filename),
+    )) {
+      const current = sibling.title === file.filename;
+      sibling.setAttribute("aria-pressed", String(current));
+      if (reveal && current) {
+        const entry = sibling.getBoundingClientRect();
+        const pane = list.getBoundingClientRect();
+        if (entry.top < pane.top) list.scrollTop += entry.top - pane.top;
+        if (entry.bottom > pane.bottom)
+          list.scrollTop += entry.bottom - pane.bottom;
+      }
+    }
+    updateFileControls(visibleFiles());
+  }
+
+  function belongsToGroup(file: PullRequestFile, key: string) {
+    if (sort === "status") return file.status === key;
+    if (sort === "type") return fileExtension(file.filename) === key;
+    return file.filename.startsWith(key);
+  }
+
+  function navigateFile(direction: -1 | 1) {
+    const matches = visibleFiles();
+    const current = matches.indexOf(selected);
+    const next =
+      matches[
+        current < 0 && direction < 0 ? matches.length - 1 : current + direction
+      ];
+    if (next) chooseFile(next, true);
+  }
+
+  function updateFileControls(matches: PullRequestFile[]) {
+    const position = matches.indexOf(selected);
+    const filtered = Boolean(filter.value.trim() || statusFilter || onlyUnseen);
+    filePosition.textContent = matches.length
+      ? t("reviewFilePosition", {
+          current: position < 0 ? "–" : String(position + 1),
+          count: filtered ? matches.length : revision.changed_files,
+        })
+      : "–";
+    previousFile.disabled = !matches.length || position === 0;
+    nextFile.disabled = !matches.length || position === matches.length - 1;
+    const total = revision.changed_files;
+    const count = Math.min(viewed.size, total);
+    const caption = t("reviewViewedCount", { count, total });
+    viewCount.textContent = caption;
+    const meter = progressBar({
+      value: count,
+      max: total,
+      tone: count === total ? "success" : "primary",
+    });
+    meter
+      .querySelector('[role="progressbar"]')
+      ?.setAttribute("aria-label", caption);
+    progressBox.replaceChildren(viewCount, meter);
+    if (!selected) return;
+    const isViewed = viewed.has(selected.filename);
+    const markLabel = t(isViewed ? "reviewViewed" : "reviewMarkViewed");
+    const mark = button({
+      label: markLabel,
+      icon: "check",
+      size: "sm",
+      variant: isViewed ? "secondary" : "ghost",
+      onClick: () => toggleViewed(),
+    });
+    mark.setAttribute("aria-pressed", String(isViewed));
+    mark.setAttribute("aria-label", markLabel);
+    mark.title = markLabel;
+    mark.lastChild?.remove();
+    const markText = text({ text: markLabel, inline: true });
+    markText.classList.add("gh-review-viewed-label");
+    mark.append(markText);
+    viewedControl.replaceChildren(mark);
+  }
+
+  function toggleViewed() {
+    if (!selected) return;
+    const path = selected.filename;
+    if (viewed.has(path)) viewed.delete(path);
+    else viewed.add(path);
+    drawList();
+    viewedControl.querySelector("button")?.focus();
+    const record = { revision: revisionKey(revision), files: [...viewed] };
+    saveProgress = saveProgress
+      .then(() => api.storage.personal.set(progress.key, record))
+      .then(
+        () => {},
+        () => {
+          status.replaceChildren(
+            notice({ text: t("reviewProgressSaveFailed"), tone: "warning" }),
+          );
+        },
       );
   }
 
   function drawList() {
     const matches = visibleFiles();
-    const rows = matches.map((file) => {
+    const renderFile = (file: PullRequestFile) => {
       const item = document.createElement("button");
       item.type = "button";
       item.className = "gh-review-file";
@@ -447,7 +600,7 @@ function renderFiles(
       const label = document.createElement("span");
       label.className = "gh-review-path";
       label.append(text({ text: name, inline: true, weight: "medium" }));
-      if (folder)
+      if (folder && sort !== "path")
         label.append(
           text({
             text: folder,
@@ -465,9 +618,89 @@ function renderFiles(
         item.append(
           diffStat({ added: file.additions, removed: file.deletions }),
         );
-      item.onclick = () => chooseFile(file);
+      if (viewed.has(file.filename)) {
+        const done = icon("check", { size: 14 });
+        done.classList.add("gh-review-file-viewed");
+        item.append(done);
+        item.setAttribute(
+          "aria-label",
+          `${item.getAttribute("aria-label") ?? file.filename} · ${t("reviewViewed")}`,
+        );
+      }
+      item.onclick = () => {
+        if (editing && selected !== file) return;
+        chooseFile(file);
+        if (document.defaultView?.matchMedia("(max-width: 44rem)").matches) {
+          setFileBrowser(false);
+          mobileFiles.focus();
+        }
+      };
       return item;
-    });
+    };
+    const searching = Boolean(filter.value.trim());
+    const group = (
+      key: string,
+      title: string,
+      groupFiles: PullRequestFile[],
+    ) => {
+      const groupKey = `${sort}:${key}`;
+      const node = navigationGroup({
+        label: title,
+        count: groupFiles.length,
+        open:
+          searching ||
+          (openGroups.get(groupKey) ?? groupFiles.includes(selected)),
+        content: stack(...groupFiles.map(renderFile)),
+        onToggle: (value) => {
+          if (!searching) openGroups.set(groupKey, value);
+        },
+      });
+      node.dataset.group = key;
+      return node;
+    };
+    const grouped = new Map<string, PullRequestFile[]>();
+    if (sort === "status" || sort === "type") {
+      for (const file of matches) {
+        const key =
+          sort === "status" ? file.status : fileExtension(file.filename);
+        const list = grouped.get(key) ?? [];
+        list.push(file);
+        grouped.set(key, list);
+      }
+    }
+    const prefix = sort === "path" ? commonDirectory(files) : "";
+    const rows =
+      sort === "path"
+        ? reviewFileTree(
+            matches,
+            prefix,
+            renderFile,
+            (path) =>
+              searching ||
+              (openGroups.get(`path:${path}`) ??
+                Boolean(selected?.filename.startsWith(path))),
+            (path, value) => {
+              if (!searching) openGroups.set(`path:${path}`, value);
+            },
+          )
+        : grouped.size
+          ? Array.from(grouped, ([key, list]) => {
+              const state = fileStatus[key as keyof typeof fileStatus];
+              return group(
+                key,
+                sort === "status"
+                  ? state
+                    ? t(state.label)
+                    : key
+                  : key || t("reviewNoExtension"),
+                list,
+              );
+            })
+          : matches.map(renderFile);
+    folderRoot.textContent = prefix;
+    folderRoot.hidden = !prefix;
+    folderRoot.title = prefix;
+    updateFileControls(matches);
     const loadMore = button({
       label: t(loadingMore ? "reviewLoadingFiles" : "reviewMoreFiles"),
       variant: "secondary",
@@ -481,7 +714,7 @@ function renderFiles(
         ? [
             text({
               text: t(
-                filter.value || statusFilter
+                filter.value || statusFilter || onlyUnseen
                   ? "reviewNoFileMatches"
                   : "reviewNoFiles",
               ),
@@ -494,12 +727,17 @@ function renderFiles(
     );
   }
 
-  async function loadPages(all: boolean) {
+  async function loadPages(all: boolean, preload = false) {
     if (
       loadingMore ||
       outdated ||
       !more ||
-      (all && !filter.value.trim() && !statusFilter && sort === "path")
+      (all &&
+        !preload &&
+        !filter.value.trim() &&
+        !statusFilter &&
+        !onlyUnseen &&
+        sort === "path")
     )
       return;
     loadingMore = true;
@@ -533,7 +771,11 @@ function renderFiles(
       } while (
         all &&
         more &&
-        (filter.value.trim() || statusFilter || sort !== "path")
+        (preload ||
+          filter.value.trim() ||
+          statusFilter ||
+          onlyUnseen ||
+          sort !== "path")
       );
     } catch {
       status.replaceChildren(
@@ -542,10 +784,15 @@ function renderFiles(
     } finally {
       loadingMore = false;
       drawList();
-      if (restoreFocus)
-        list
-          .querySelectorAll<HTMLButtonElement>("button.gh-review-file")
-          [originalCount]?.focus();
+      if (restoreFocus) {
+        const firstNew = files[originalCount];
+        if (firstNew && visibleFiles().includes(firstNew)) {
+          chooseFile(firstNew, true);
+          [...list.querySelectorAll<HTMLButtonElement>("button.gh-review-file")]
+            .find((file) => file.title === firstNew.filename)
+            ?.focus();
+        }
+      }
     }
   }
 
@@ -604,6 +851,10 @@ function renderFiles(
       ],
       value: split ? "split" : "unified",
       onChange: (value) => {
+        if (editing) {
+          mode.value = split ? "split" : "unified";
+          return;
+        }
         split = value === "split";
         sourceJump = undefined;
         if (filter.value.trim()) drawList();
@@ -643,10 +894,10 @@ function renderFiles(
       mode.el,
     );
     tools.classList.add("gh-review-file-tools");
-    const header = row(identity, tools);
+    const header = row(identity, row(fileNavigation, viewedControl));
     header.classList.add("gh-review-file-heading");
     const body = stack();
-    detail.replaceChildren(header, body);
+    detail.replaceChildren(header, tools, body);
     viewer = undefined;
     if (!split) {
       renderDiff(patch);
@@ -959,10 +1210,13 @@ function renderFiles(
     }
   }
 
+  const folderRoot = text({ text: "", tone: "subtle", size: "xs", mono: true });
+  folderRoot.classList.add("gh-review-folder-root");
   drawList();
   drawFile();
   updateSubmit();
   if (files.length) void loadComments();
+  if (more && revision.changed_files <= 90) void loadPages(true, true);
   const ghLink = external();
   ghLink.classList.add("gh-review-external");
   const ghLabel = document.createElement("span");
@@ -972,22 +1226,41 @@ function renderFiles(
   ghLink.replaceChildren(icon("external-link", { size: 14 }), ghLabel);
   const actions = row(ghLink, ...(mayReview ? [draftCount, reviewToggle] : []));
   actions.classList.add("gh-review-actions");
-  const header = row(
-    text({
-      text: t("reviewFileCount", { count: revision.changed_files }),
-      weight: "semibold",
-    }),
-    actions,
-  );
+  const header = row(searchBar, actions);
   header.classList.add("gh-review-header");
   const fileOptions = row(statusMenu, sortMenu);
   fileOptions.classList.add("gh-review-file-options");
-  const sidebar = stack(fileOptions, list);
+  const fileBrowser = stack(fileOptions, folderRoot, list);
+  fileBrowser.classList.add("gh-review-file-browser");
+  fileBrowser.id = "gh-review-file-browser";
+  const fileCount = t("reviewFileCount", { count: revision.changed_files });
+  const mobileFiles = button({
+    label: fileCount,
+    icon: "chevron-right",
+    size: "sm",
+    variant: "ghost",
+    onClick: () =>
+      setFileBrowser(mobileFiles.getAttribute("aria-expanded") !== "true"),
+  });
+  mobileFiles.classList.add("gh-review-mobile-files");
+  mobileFiles.setAttribute("aria-controls", fileBrowser.id);
+  function setFileBrowser(open: boolean) {
+    mobileFiles.setAttribute("aria-expanded", String(open));
+    fileBrowser.toggleAttribute("data-collapsed", !open);
+  }
+  setFileBrowser(false);
+  const desktopFileCount = text({ text: fileCount, weight: "semibold" });
+  desktopFileCount.classList.add("gh-review-file-count");
+  const sidebar = stack(
+    desktopFileCount,
+    mobileFiles,
+    progressBox,
+    fileBrowser,
+  );
   sidebar.classList.add("gh-review-sidebar");
   const columns = splitPane({ sidebar, content: detail });
   return stack(
     header,
-    searchBar,
     status,
     commentStatus,
     ...(mayReview ? [review] : []),
@@ -1002,6 +1275,25 @@ function renderFiles(
         ]
       : []),
   );
+}
+
+type Revision = Awaited<ReturnType<typeof reviewRevision>>;
+
+function revisionKey(revision: Revision): string {
+  return `${revision.base.sha}:${revision.head.sha}`;
+}
+
+async function reviewProgressKey(
+  repo: string,
+  number: number,
+): Promise<string> {
+  const path = `${repo.toLowerCase()}:${number}`;
+  if (path.length <= 118) return `pr-review:${path}`;
+  const bytes = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(path),
+  );
+  return `pr-review:${Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
 function filePath(path: string) {

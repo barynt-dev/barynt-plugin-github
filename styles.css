@@ -54,8 +54,8 @@
   align-items: center;
   gap: var(--barynt-space-2);
   text-align: start;
-  padding: 4px var(--barynt-space-2);
-  min-height: 2.25rem;
+  padding: 3px var(--barynt-space-2);
+  min-height: 1.875rem;
   border: 1px solid transparent;
   border-radius: var(--barynt-radius-sm);
   color: var(--barynt-color-text);
@@ -223,4 +223,95 @@
 }
 .gh-review-search-actions[hidden] {
   display: none;
+}
+
+.gh-review .gh-review-header {
+  flex-wrap: nowrap;
+}
+.gh-review-header > .gh-review-search-bar {
+  flex: 1;
+}
+.gh-review .gh-review-actions {
+  flex-shrink: 0;
+}
+.gh-review .gh-review-sidebar > .bui-text,
+.gh-review-progress {
+  padding-inline: var(--barynt-space-1);
+}
+.gh-review .gh-review-progress {
+  gap: var(--barynt-space-1);
+}
+.gh-review-progress .bui-progress-track {
+  height: 3px;
+}
+.gh-review-folder-root {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gh-review .bui-navigation-group-content > .bui-stack {
+  gap: 1px;
+}
+.gh-review-file-viewed {
+  color: var(--barynt-color-success);
+  flex: none;
+}
+.gh-review .gh-review-file-nav {
+  gap: 0;
+  flex-wrap: nowrap;
+}
+.gh-review-file-nav .bui-text {
+  min-width: 3rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.gh-review-file-nav .bui-button,
+.gh-review-file-tools .bui-button {
+  color: var(--barynt-color-text-subtle);
+}
+.gh-review .gh-review-file-tools {
+  justify-content: flex-end;
+}
+.gh-review-viewed-control [aria-pressed="true"] {
+  color: var(--barynt-color-success);
+}
+@media (max-width: 36rem) {
+  .gh-review .gh-review-header {
+    flex-wrap: wrap;
+  }
+  .gh-review-header > .gh-review-search-bar {
+    flex: 1 1 100%;
+  }
+  .gh-review .gh-review-actions {
+    margin-inline-start: auto;
+  }
+}
+
+.gh-review .gh-review-file-browser {
+  gap: var(--barynt-space-2);
+}
+.gh-review .gh-review-mobile-files {
+  display: none;
+}
+@media (max-width: 44rem) {
+  .gh-review .gh-review-file-count,
+  .gh-review .gh-review-file-browser[data-collapsed] {
+    display: none;
+  }
+  .gh-review .gh-review-mobile-files {
+    display: inline-flex;
+    justify-content: flex-start;
+    padding-inline: var(--barynt-space-1);
+  }
+  .gh-review-mobile-files[aria-expanded="true"] .bui-icon {
+    rotate: 90deg;
+  }
+  .gh-review-viewed-control .gh-review-viewed-label {
+    display: none;
+  }
+  .gh-review .gh-review-viewed-control .bui-button {
+    width: var(--barynt-size-control-sm);
+    padding: 0;
+    border-color: var(--barynt-color-border);
+  }
 }

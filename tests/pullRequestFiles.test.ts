@@ -36,12 +36,21 @@ const pr: PullRequest = {
 };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function view(withRename = false) {
+function view(
+  withRename = false,
+  saved?: { revision: string; files: string[] },
+) {
   let head = "head-before";
   let submitted = 0;
   const writes: unknown[] = [];
+  const progressWrites: unknown[] = [];
   const host = createTestHost({
     handlers: {
+      "storage.get": () => saved ?? null,
+      "storage.set": (params) => {
+        progressWrites.push(params);
+        return null;
+      },
       "net.fetch": (raw) => {
         const request = raw as {
           url: string;
@@ -135,12 +144,18 @@ function view(withRename = false) {
     root,
     byText,
     writes,
+    progressWrites,
     submitted: () => submitted,
     changeHead: () => {
       head = "head-after";
     },
   };
 }
+
+const byMenuText = (root: HTMLElement, label: string) =>
+  [...root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+    (item) => item.textContent === label,
+  );
 
 it("parses old and new line numbers across hunks and keeps the no-newline marker", () => {
   const hunks = parseUnifiedDiff(patch);
@@ -243,7 +258,7 @@ it("opens complete revisions and searches beyond the diff context", async () => 
   await settle();
   expect(
     root.querySelector(
-      ".gh-review > .bui-stack > .gh-review-search-bar .gh-review-filter",
+      ".gh-review-header .gh-review-search-bar .gh-review-filter",
     ),
   ).not.toBeNull();
   byText("Split")?.click();
@@ -286,7 +301,7 @@ it("filters file statuses and sorts by number of changes", async () => {
     'button[aria-label="Filter files"]',
   );
   filter?.click();
-  root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[1]?.click();
+  byMenuText(root, "Added")?.click();
   expect(filter?.textContent).toBe("Added");
   expect(root.querySelectorAll(".gh-review-file")).toHaveLength(1);
   expect(root.querySelector(".gh-review-file")?.getAttribute("title")).toBe(
@@ -320,6 +335,64 @@ it("shows both paths for a rename in the compact and split views", async () => {
   expect(root.querySelector(".bui-code-diff")?.textContent).toContain(
     "Setup guide",
   );
+});
+
+it("groups files by directory and moves between them without opening every folder", async () => {
+  const { root } = view(true);
+  await settle();
+  const folder = root.querySelector<HTMLDetailsElement>(
+    'details[data-group="docs/guides/"]',
+  );
+  expect(folder?.open).toBe(false);
+  root
+    .querySelector<HTMLButtonElement>('button[aria-label="Previous file"]')
+    ?.click();
+  expect(folder?.open).toBe(true);
+  expect(
+    root
+      .querySelector('.gh-review-file[aria-pressed="true"]')
+      ?.getAttribute("title"),
+  ).toBe("docs/guides/setup.md");
+  expect(root.querySelector(".gh-review-file-nav")?.textContent).toBe("1 / 3");
+});
+
+it("restores personal progress for the current revision and filters viewed files", async () => {
+  const { root, progressWrites, byText } = view(false, {
+    revision: "base:head-before",
+    files: ["src/change.ts"],
+  });
+  await settle();
+  expect(
+    root.querySelector("[role=progressbar]")?.getAttribute("aria-valuenow"),
+  ).toBe("1");
+  const filter = root.querySelector<HTMLButtonElement>(
+    'button[aria-label="Filter files"]',
+  );
+  filter?.click();
+  byMenuText(root, "Unviewed files")?.click();
+  expect(root.querySelectorAll(".gh-review-file")).toHaveLength(1);
+  expect(root.querySelector(".gh-review-file")?.getAttribute("title")).toBe(
+    "asset.png",
+  );
+  root
+    .querySelector<HTMLButtonElement>('button[aria-label="Next file"]')
+    ?.click();
+  byText("Mark viewed")?.click();
+  await settle();
+  expect(
+    root.querySelector("[role=progressbar]")?.getAttribute("aria-valuenow"),
+  ).toBe("2");
+  expect(root.querySelectorAll(".gh-review-file")).toHaveLength(0);
+  expect(progressWrites).toEqual([
+    {
+      key: "pr-review:acme/web:42",
+      personal: true,
+      value: {
+        revision: "base:head-before",
+        files: ["src/change.ts", "asset.png"],
+      },
+    },
+  ]);
 });
 
 it("preserves the review when the PR changes before submission", async () => {
