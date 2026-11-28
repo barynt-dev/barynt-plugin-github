@@ -926,30 +926,29 @@ export async function jobsBox(
     return;
   }
   const doneCount = jobs.filter((j) => j.status === "completed").length;
-  const items = groupJobs(jobs).map((g) => {
-    const steps = g.jobs.map((j) => jobStep(j.status, j.conclusion));
-    const settled = steps.every((s) => s === "success" || s === "pending");
-    const word = steps.includes("danger")
-      ? t("jobsGroupFailed")
-      : steps.includes("warning")
-        ? t("deployWaiting")
-        : steps.includes("running")
-          ? t("deploying")
-          : steps.every((s) => s === "pending")
-            ? t("deployQueued")
-            : t("jobsGroupDone");
+  const jobItem = (job: Job) => {
+    const look = jobLook(job);
     return {
-      title: `${g.name} · ${g.jobs.length > 1 ? `${t("jobCount", { count: g.jobs.length })} · ` : ""}${word}`,
-      content: navList({
-        items: g.jobs.map((j) => ({
-          label: [j.name, duration(j.startedAt, j.completedAt)]
-            .filter(Boolean)
-            .join(" · "),
-          icon: stepIcon(jobStep(j.status, j.conclusion)),
-          onClick: () => void renderLog(api, el, d, j, back, host),
-        })),
-      }),
-      open: !settled,
+      label: job.name,
+      icon: stepIcon(jobStep(job.status, job.conclusion)),
+      tone: look.tone === "neutral" ? undefined : look.tone,
+      trailing: badge(look),
+      meta: duration(job.startedAt, job.completedAt),
+      onClick: () => void renderLog(api, el, d, job, back, host),
+    };
+  };
+  const groups = groupJobs(jobs);
+  const singles = groups.filter((group) => group.jobs.length === 1);
+  const grouped = groups.filter((group) => group.jobs.length > 1);
+  const items = grouped.map(({ name, jobs }) => {
+    const state =
+      jobStates.find((state) => jobs.some((job) => jobState(job) === state)) ??
+      "neutral";
+    return {
+      title: `${name} · ${t("jobCount", { count: jobs.length })}`,
+      trailing: badge(jobStatusLook(state)),
+      content: navList({ items: jobs.map(jobItem) }),
+      open: state !== "success" && state !== "cancelled" && state !== "neutral",
     };
   });
   slot.replaceChildren(
@@ -959,7 +958,10 @@ export async function jobsBox(
       icon: "terminal",
       meta: t("jobsDone", { done: doneCount, all: jobs.length }),
     }),
-    accordion({ items }),
+    ...(singles.length
+      ? [navList({ items: singles.map(({ jobs }) => jobItem(jobs[0])) })]
+      : []),
+    ...(items.length ? [accordion({ items })] : []),
   );
   // Still running: ask again.
   if (jobs.some((j) => j.status !== "completed"))
@@ -1100,18 +1102,46 @@ export function stepSections(raw: string, steps: Job["steps"]): LogSection[] {
   }));
 }
 
+// A group's badge reflects the first state present in this order.
+const jobStates = [
+  "danger",
+  "warning",
+  "running",
+  "pending",
+  "cancelled",
+  "neutral",
+  "success",
+] as const;
+type JobState = (typeof jobStates)[number];
+
+function jobState(job: Job): JobState {
+  const state = jobStep(job.status, job.conclusion);
+  if (state !== "pending" || job.status !== "completed") return state;
+  return job.conclusion === "cancelled" ? "cancelled" : "neutral";
+}
+
+function jobStatusLook(state: JobState) {
+  switch (state) {
+    case "danger":
+      return { text: t("jobsGroupFailed"), tone: "danger" as const };
+    case "warning":
+      return { text: t("deployWaiting"), tone: "warning" as const };
+    case "running":
+      return { text: t("jobRunning"), tone: "info" as const };
+    case "pending":
+      return { text: t("deployQueued"), tone: "neutral" as const };
+    case "cancelled":
+      return { text: t("deployCancelled"), tone: "neutral" as const };
+    case "neutral":
+      return { text: t("jobNeutral"), tone: "neutral" as const };
+    case "success":
+      return { text: t("jobsGroupDone"), tone: "success" as const };
+  }
+}
+
 /** A job's state as a badge. */
 function jobLook(job: Job) {
-  const state = jobStep(job.status, job.conclusion);
-  return state === "danger"
-    ? { text: t("deployFailed"), tone: "danger" as const }
-    : state === "success"
-      ? { text: t("jobsGroupDone"), tone: "success" as const }
-      : state === "warning"
-        ? { text: t("deployWaiting"), tone: "warning" as const }
-        : state === "running"
-          ? { text: t("deploying"), tone: "info" as const }
-          : { text: t("deployQueued"), tone: "neutral" as const };
+  return jobStatusLook(jobState(job));
 }
 
 /** The file a job's log is saved as. */

@@ -189,6 +189,18 @@ describe("the GitHub plugin", () => {
                           conclusion: "success",
                           steps: [{ name: "Checkout", number: 1 }],
                         },
+                        {
+                          id: 8,
+                          name: "Test (Chrome)",
+                          status: "completed",
+                          conclusion: "failure",
+                        },
+                        {
+                          id: 9,
+                          name: "Test (Firefox)",
+                          status: "completed",
+                          conclusion: "success",
+                        },
                       ],
                     }
                   : {
@@ -205,7 +217,10 @@ describe("the GitHub plugin", () => {
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
     const press = (label: string) => {
       const control = [...root.querySelectorAll("button")].find(
-        (button) => button.textContent?.trim() === label,
+        (button) =>
+          (
+            button.querySelector(".bui-nav-label") ?? button
+          ).textContent?.trim() === label,
       );
       if (!control) throw new Error(`Missing button: ${label}`);
       control.click();
@@ -213,6 +228,16 @@ describe("the GitHub plugin", () => {
     const { unload } = await loadPlugin(GitHub, host);
     try {
       await settle();
+      const jobRow = root.querySelector(".bui-nav-item");
+      expect(jobRow?.closest("details")).toBeNull();
+      expect(
+        jobRow?.querySelector(".bui-badge[data-tone=success]")?.textContent,
+      ).toBe("Passed");
+      const group = root.querySelector("details");
+      expect(group?.open).toBe(true);
+      expect(
+        group?.querySelector("summary .bui-badge")?.getAttribute("data-tone"),
+      ).toBe("danger");
       press("Build job");
       await settle();
       const step = root.querySelector(".bui-logstep");
