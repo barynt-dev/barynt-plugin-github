@@ -371,6 +371,8 @@ export async function renderRun(
     }),
   );
   head.style.gap = "0.25rem";
+  head.style.flex = "1";
+  head.style.overflowWrap = "anywhere";
 
   // The run, as the deployments' window takes it: its jobs and logs.
   const asRun: Deployment = {
@@ -429,26 +431,26 @@ export async function renderRun(
   const foot = row(...actions);
   foot.style.justifyContent = "flex-end";
   foot.style.flexWrap = "wrap";
-  const header = row(
-    head,
-    button({
-      label: t("workflowLogs"),
-      icon: "terminal",
-      size: "sm",
-      onClick: () =>
-        void renderWorkflowLogs(
-          api,
-          el,
-          run.repo,
-          run.id,
-          run.name,
-          runUrl,
-          again,
-          host,
-        ),
-    }),
-  );
-  header.style.justifyContent = "space-between";
+  const allLogs = button({
+    label: t("workflowLogs"),
+    icon: "terminal",
+    size: "sm",
+    onClick: () =>
+      void renderWorkflowLogs(
+        api,
+        el,
+        run.repo,
+        run.id,
+        run.name,
+        runUrl,
+        again,
+        host,
+      ),
+  });
+  allLogs.style.flex = "none";
+  const header = row(head, allLogs);
+  header.style.alignItems = "flex-start";
+  header.style.flexWrap = "nowrap";
   const body = stack(header, jobs, ...(actions.length ? [foot] : []));
   body.style.gap = "0.875rem";
   body.style.padding = "0.25rem 0";
