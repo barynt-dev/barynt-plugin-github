@@ -156,7 +156,7 @@ describe("the GitHub plugin", () => {
       );
       expect(card?.textContent).toContain("#42 Keep the cookie");
       expect(card?.querySelector(".bui-card-desc")?.textContent).toContain(
-        state === "merged" ? "2 days to merge" : "2 days to close",
+        state === "merged" ? "Merged after 2 days" : "Closed after 2 days",
       );
       expect(
         finished.host.calls.some(
