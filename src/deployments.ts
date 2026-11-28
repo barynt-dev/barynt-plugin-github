@@ -1168,7 +1168,7 @@ function downloadButton(
 ): HTMLElement {
   return button({
     label: t("downloadLog"),
-    icon: "arrow-down",
+    icon: "download",
     iconOnly: true,
     variant: "ghost",
     size: "sm",
