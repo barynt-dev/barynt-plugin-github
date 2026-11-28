@@ -138,8 +138,8 @@ function view(
   });
   const root = pullRequestFiles(createApi(host), pr, () => submitted++);
   document.body.append(root);
-  const byText = (label: string) =>
-    [...root.querySelectorAll("button")].find((b) => b.textContent === label);
+  const byText = (label: string, within: ParentNode = root) =>
+    [...within.querySelectorAll("button")].find((b) => b.textContent === label);
   return {
     root,
     byText,
@@ -232,13 +232,18 @@ it("shows split diffs, filters files and sends inline drafts with a personal rev
   expect(root.textContent).toContain("This is a binary file");
 
   byText("Submit review")?.click();
-  const review = root.querySelector(".gh-review-submit");
-  const summary = review?.querySelector("textarea");
+  const review = document.querySelector<HTMLDialogElement>("dialog[open]");
+  if (!review) throw new Error("Review dialog did not open");
+  expect(root.contains(review)).toBe(false);
+  expect(
+    review.querySelector('button[aria-label="Review outcome"]')?.textContent,
+  ).toBe("Comment");
+  const summary = review.querySelector("textarea");
   if (summary) {
     summary.value = "One clarification";
     summary.dispatchEvent(new win.Event("input") as unknown as Event);
   }
-  byText("Submit to GitHub")?.click();
+  byText("Submit to GitHub", review)?.click();
   await settle();
   expect(writes).toEqual([
     {
@@ -259,6 +264,7 @@ it("shows split diffs, filters files and sends inline drafts with a personal rev
     },
   ]);
   expect(submitted()).toBe(1);
+  expect(review.open).toBe(false);
   expect(root.textContent).toContain("Review submitted to GitHub");
 });
 
@@ -448,16 +454,24 @@ it("preserves the review when the PR changes before submission", async () => {
   const { root, byText, writes, changeHead } = view();
   await settle();
   byText("Submit review")?.click();
-  const review = root.querySelector(".gh-review-submit");
-  const select = review?.querySelector("select");
-  if (select) {
-    select.value = "APPROVE";
-    select.dispatchEvent(new win.Event("change") as unknown as Event);
-  }
+  const review = document.querySelector<HTMLDialogElement>("dialog[open]");
+  if (!review) throw new Error("Review dialog did not open");
+  const outcome = review.querySelector<HTMLButtonElement>(
+    'button[aria-label="Review outcome"]',
+  );
+  outcome?.click();
+  byMenuText(review, "Approve")?.click();
+  expect(outcome?.textContent).toBe("Approve");
+  byText("Cancel", review)?.click();
+  await settle();
+  expect(review.open).toBe(false);
+  byText("Submit review")?.click();
+  expect(review.open).toBe(true);
+  expect(outcome?.textContent).toBe("Approve");
   changeHead();
-  byText("Submit to GitHub")?.click();
+  byText("Submit to GitHub", review)?.click();
   await settle();
   expect(writes).toEqual([]);
-  expect(root.textContent).toContain("The pull request changed");
-  expect(byText("Submit to GitHub")?.disabled).toBe(true);
+  expect(review.textContent).toContain("The pull request changed");
+  expect(byText("Submit to GitHub", review)?.disabled).toBe(true);
 });

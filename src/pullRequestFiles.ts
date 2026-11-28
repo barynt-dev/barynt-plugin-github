@@ -7,6 +7,7 @@ import {
   codeDiff,
   type DiffHunk,
   type DiffLine,
+  dialog,
   diffStat,
   heading,
   icon,
@@ -18,7 +19,6 @@ import {
   pathChange,
   progressBar,
   row,
-  select,
   skeleton,
   splitPane,
   stack,
@@ -129,12 +129,15 @@ function renderFiles(
   const openGroups = new Map<string, boolean>();
   let saveProgress = Promise.resolve();
   let onlyUnseen = false;
-  const eventChoices = [
+  const eventChoices: { value: ReviewEvent; label: string }[] = [
     { value: "COMMENT", label: t("reviewComment") },
     ...(!revision.draft
       ? [
-          { value: "APPROVE", label: t("reviewApprove") },
-          { value: "REQUEST_CHANGES", label: t("reviewRequestChanges") },
+          { value: "APPROVE" as const, label: t("reviewApprove") },
+          {
+            value: "REQUEST_CHANGES" as const,
+            label: t("reviewRequestChanges"),
+          },
         ]
       : []),
   ];
@@ -360,15 +363,25 @@ function renderFiles(
         },
       })),
   });
-  const outcome = select({
+  let reviewEvent: ReviewEvent = "COMMENT";
+  const outcome = menuButton({
     label: t("reviewOutcome"),
-    options: eventChoices,
-    value: "COMMENT",
-    onChange: () => updateSubmit(),
+    text: t("reviewComment"),
+    items: () =>
+      eventChoices.map(({ value, label }) => ({
+        label,
+        selected: value === reviewEvent,
+        onClick: () => {
+          reviewEvent = value;
+          outcome.setText(label);
+          outcome.focus();
+          updateSubmit();
+        },
+      })),
   });
   const summary = textArea({
     label: t("reviewSummary"),
-    rows: 3,
+    rows: 4,
     onInput: () => updateSubmit(),
   });
   const send = button({
@@ -378,32 +391,37 @@ function renderFiles(
   });
   const draftCount = text({ text: "", tone: "subtle", size: "sm" });
   draftCount.setAttribute("aria-live", "polite");
-  const review = stack(outcome.el, summary.el);
-  review.classList.add("gh-review-submit");
-  review.id = "gh-review-form";
-  review.hidden = true;
+  const reviewFeedback = stack();
+  reviewFeedback.setAttribute("aria-live", "polite");
+  const outcomeField = row(outcome);
+  const review = dialog({
+    title: t("reviewFinish"),
+    content: [stack(outcomeField, summary.el, reviewFeedback)],
+    actions: [
+      button({
+        label: t("reviewCancel"),
+        variant: "ghost",
+        onClick: () => review.close(),
+      }),
+      send,
+    ],
+    onClose: () => reviewToggle.focus(),
+  });
   const reviewToggle = button({
     label: t("reviewFinish"),
     icon: "message-square",
     size: "sm",
-    onClick: () => toggleReview(review.hidden === true),
+    onClick: () => {
+      if (review.el.open) return;
+      review.open();
+      if (!outcome.disabled) outcome.focus();
+    },
   });
-  reviewToggle.setAttribute("aria-expanded", "false");
-  reviewToggle.setAttribute("aria-controls", review.id);
-  const closeReview = button({
-    label: t("reviewCancel"),
-    variant: "ghost",
-    onClick: () => toggleReview(false),
-  });
-  const submitActions = row(closeReview, send);
-  submitActions.classList.add("gh-review-submit-actions");
-  review.append(submitActions);
+  reviewToggle.setAttribute("aria-haspopup", "dialog");
 
-  function toggleReview(open: boolean) {
-    review.hidden = !open;
-    reviewToggle.setAttribute("aria-expanded", String(open));
-    if (open) outcome.focus();
-    else reviewToggle.focus();
+  function reportReviewIssue(message: string) {
+    const slot = review.el.open ? reviewFeedback : status;
+    slot.replaceChildren(notice({ text: message, tone: "warning" }));
   }
 
   function updateSubmit() {
@@ -411,7 +429,7 @@ function renderFiles(
       sending ||
       editing ||
       outdated ||
-      (outcome.value !== "APPROVE" && !summary.value.trim());
+      (reviewEvent !== "APPROVE" && !summary.value.trim());
     summary.disabled = sending;
     outcome.disabled = sending;
     draftCount.textContent = drafts.size
@@ -425,6 +443,7 @@ function renderFiles(
     sending = true;
     updateSubmit();
     status.replaceChildren();
+    reviewFeedback.replaceChildren();
     try {
       const latest = await reviewRevision(api, repo, number);
       if (
@@ -434,14 +453,12 @@ function renderFiles(
         latest.draft !== revision.draft
       ) {
         outdated = true;
-        status.replaceChildren(
-          notice({ text: t("reviewOutdated"), tone: "warning" }),
-        );
+        reportReviewIssue(t("reviewOutdated"));
         return;
       }
       const result = await submitPullReview(api, repo, number, {
         commit_id: revision.head.sha,
-        event: outcome.value as ReviewEvent,
+        event: reviewEvent,
         ...(summary.value.trim() && { body: summary.value.trim() }),
         ...(drafts.size > 0 && { comments: [...drafts.values()] }),
       });
@@ -449,14 +466,14 @@ function renderFiles(
         const key = [401, 403, 404].includes(result.status)
           ? "reviewPermission"
           : "reviewRejected";
-        status.replaceChildren(
-          notice({ text: t(key, { status: result.status }), tone: "warning" }),
-        );
+        reportReviewIssue(t(key, { status: result.status }));
         return;
       }
       drafts.clear();
       summary.value = "";
-      toggleReview(false);
+      reviewEvent = "COMMENT";
+      outcome.setText(t("reviewComment"));
+      if (review.el.open) review.close();
       drawFile();
       status.replaceChildren(
         notice({ text: t("reviewSent"), tone: "success" }),
@@ -464,15 +481,12 @@ function renderFiles(
       onSubmitted();
       void loadComments();
     } catch (error) {
-      status.replaceChildren(
-        notice({
-          text: t(
-            error instanceof BaryntError && error.code === "credential_missing"
-              ? "reviewPermission"
-              : "reviewSendFailed",
-          ),
-          tone: "warning",
-        }),
+      reportReviewIssue(
+        t(
+          error instanceof BaryntError && error.code === "credential_missing"
+            ? "reviewPermission"
+            : "reviewSendFailed",
+        ),
       );
     } finally {
       sending = false;
@@ -1273,7 +1287,6 @@ function renderFiles(
     ...(mayReview ? [draftCount] : []),
     status,
     commentStatus,
-    ...(mayReview ? [review] : []),
     columns,
     ...(revision.changed_files > 3000
       ? [

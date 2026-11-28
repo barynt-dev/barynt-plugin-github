@@ -152,19 +152,6 @@
     opacity: 1;
   }
 }
-.gh-review .gh-review-submit {
-  max-width: 42rem;
-  border: 1px solid var(--barynt-color-border);
-  border-radius: var(--barynt-radius-md);
-  padding: var(--barynt-space-3);
-  background: var(--barynt-color-surface-raised);
-}
-.gh-review-submit[hidden] {
-  display: none;
-}
-.gh-review-submit-actions {
-  justify-content: flex-end;
-}
 .gh-review-notes > .bui-stack {
   border: 1px solid var(--barynt-color-border);
   border-radius: var(--barynt-radius-sm);
