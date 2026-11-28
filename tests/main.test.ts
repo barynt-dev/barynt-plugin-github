@@ -260,13 +260,13 @@ describe("the GitHub plugin", () => {
       const runUrl = "https://github.com/acme/web/actions/runs/42";
       const runLink = () => root.querySelector(`a[href="${runUrl}"]`);
       expect(runLink()?.textContent).toBe("#12");
-      press("Workflow logs");
-      await settle();
-      expect(root.querySelectorAll(".bui-logstep")).toHaveLength(3);
+      const runLogs = root.querySelectorAll("details.bui-logstep[open]");
+      expect(runLogs).toHaveLength(3);
+      expect(runLogs[0].querySelector('[role="log"]')?.textContent).toContain(
+        "Build finished",
+      );
       expect(root.textContent).toContain("All logs (zip)");
       expect(host.openedModals).toHaveLength(0);
-      host.back?.();
-      await settle();
       press("Build job");
       await settle();
       expect(runLink()?.textContent).toBe("#12");
