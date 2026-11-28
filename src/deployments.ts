@@ -688,20 +688,7 @@ export async function renderDeployment(
         },
       }),
     );
-  if (runId)
-    actions.push(
-      button({
-        label: t("allLogs"),
-        icon: "arrow-down",
-        variant: "secondary",
-        onClick: async () => {
-          // The zip's link works a minute: asked for on the click.
-          const zip = await logDownloadUrl(api, d.repo, { runId });
-          if (zip) window.open(zip, "_blank", "noopener");
-          else toast(t("logDenied"), { tone: "danger" });
-        },
-      }),
-    );
+  if (runId) actions.push(downloadRunLogs(api, d.repo, runId));
   if (d.logUrl)
     actions.push(
       button({
@@ -1174,6 +1161,98 @@ function downloadButton(
     size: "sm",
     onClick: () => host.download({ name: logFileName(job), text: logText }),
   });
+}
+
+function downloadRunLogs(api: Api, repo: string, runId: number): HTMLElement {
+  return button({
+    label: t("allLogs"),
+    icon: "download",
+    variant: "secondary",
+    onClick: async () => {
+      // GitHub issues a short-lived link on demand.
+      const zip = await logDownloadUrl(api, repo, { runId });
+      if (zip) window.open(zip, "_blank", "noopener");
+      else toast(t("logDenied"), { tone: "danger" });
+    },
+  });
+}
+
+/** Shows the logs for a single workflow run, grouped by job. */
+export async function renderWorkflowLogs(
+  api: Api,
+  el: HTMLElement,
+  repo: string,
+  runId: number,
+  name: string,
+  back: () => void,
+  host: WindowHost,
+): Promise<void> {
+  backTo(host, back);
+  const label = t("workflowLogs");
+  const heading = row(
+    sectionHeader({ title: label, meta: name }),
+    downloadRunLogs(api, repo, runId),
+  );
+  heading.style.justifyContent = "space-between";
+  const content = stack(skeleton({ lines: 4 }));
+  el.replaceChildren(stack(heading, content));
+
+  const jobs = await runJobs(api, repo, runId);
+  if (!content.isConnected) return;
+  if (!jobs) {
+    content.replaceChildren(
+      notice({ text: t("jobsUnavailable"), tone: "info" }),
+    );
+    return;
+  }
+  const included = jobs.filter((job) => job.conclusion !== "skipped");
+  const finished = included.filter((job) => job.status === "completed");
+  const sections: LogSection[] = [];
+  // Limit parallel requests and stop fetching when the user leaves the view.
+  for (let start = 0; start < finished.length; start += 4) {
+    const batch = finished.slice(start, start + 4);
+    const logs = await Promise.all(
+      batch.map((job) => jobLog(api, repo, job.id)),
+    );
+    if (!content.isConnected) return;
+    for (const [index, log] of logs.entries()) {
+      if (!("text" in log) || !log.text) continue;
+      const job = batch[index];
+      sections.push({
+        title: job.name,
+        state: jobStep(job.status, job.conclusion),
+        meta: duration(job.startedAt, job.completedAt),
+        lines: logLines(log.text),
+      });
+    }
+  }
+  content.replaceChildren(
+    ...(sections.length < included.length || !sections.length
+      ? [
+          notice({
+            text: t(
+              sections.length
+                ? "workflowLogsPartial"
+                : "workflowLogsUnavailable",
+            ),
+            tone: "info",
+            compact: true,
+          }),
+        ]
+      : []),
+    ...(sections.length
+      ? [
+          logView({
+            label,
+            sections,
+            tools: true,
+            bulkFold: false,
+            maxHeight: 420,
+            maxStepsHeight: 460,
+          }),
+        ]
+      : []),
+  );
 }
 
 /** The rarer things to do with a log, in a menu: raw, copied, on

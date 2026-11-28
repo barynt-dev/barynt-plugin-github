@@ -245,6 +245,10 @@ const en = {
   logActions: "More for this log",
   rawLog: "Raw log",
   downloadLog: "Download",
+  workflowLogs: "Workflow logs",
+  workflowLogsPartial:
+    "Some jobs do not have logs available here. The ZIP may contain more.",
+  workflowLogsUnavailable: "GitHub has no job logs available here yet.",
   allLogs: "All logs (zip)",
   logLarge:
     "This log is too big to show here — open it raw or download all logs.",
@@ -561,6 +565,10 @@ export const t = translator({
     logActions: "Mehr zu diesem Log",
     rawLog: "Raw-Log",
     downloadLog: "Herunterladen",
+    workflowLogs: "Workflow-Logs",
+    workflowLogsPartial:
+      "Für einige Jobs sind hier keine Logs verfügbar. Das ZIP kann weitere Logs enthalten.",
+    workflowLogsUnavailable: "GitHub stellt hier noch keine Job-Logs bereit.",
     allLogs: "Alle Logs (zip)",
     logLarge:
       "Dieses Log ist zu groß für die Ansicht — öffne es als Raw-Log oder lade alle Logs herunter.",

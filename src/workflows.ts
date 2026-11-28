@@ -23,6 +23,7 @@ import {
   configOf,
   jobStep,
   jobsBox,
+  renderWorkflowLogs,
   type WindowHost,
 } from "./deployments";
 import { reviewer } from "./development";
@@ -412,7 +413,26 @@ export async function renderRun(
   const foot = row(...actions);
   foot.style.justifyContent = "flex-end";
   foot.style.flexWrap = "wrap";
-  const body = stack(head, jobs, ...(actions.length ? [foot] : []));
+  const header = row(
+    head,
+    button({
+      label: t("workflowLogs"),
+      icon: "terminal",
+      size: "sm",
+      onClick: () =>
+        void renderWorkflowLogs(
+          api,
+          el,
+          run.repo,
+          run.id,
+          run.name,
+          again,
+          host,
+        ),
+    }),
+  );
+  header.style.justifyContent = "space-between";
+  const body = stack(header, jobs, ...(actions.length ? [foot] : []));
   body.style.gap = "0.875rem";
   body.style.padding = "0.25rem 0";
   el.replaceChildren(body);
