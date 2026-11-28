@@ -1,8 +1,4 @@
-import {
-  type DownloadFile,
-  type ModalOptions,
-  Plugin,
-} from "@barynt/plugin-sdk";
+import { type DownloadFile, Plugin } from "@barynt/plugin-sdk";
 import {
   copyBranchNameAction,
   createBranchAction,
@@ -15,9 +11,7 @@ import {
 import {
   configOf,
   type DeploymentView,
-  type LogWindow,
   renderDeployment,
-  renderFullLog,
   renderStage,
   type StageView,
 } from "./deployments";
@@ -77,7 +71,6 @@ export default class GitHub extends Plugin {
           close: () => this.closeModal(),
           openSettings: (level: "personal" | "project") =>
             this.openSettings(level),
-          openModal: (options: ModalOptions) => this.openModal(options),
           download: (file: DownloadFile) => this.download(file),
           setBack: (onBack: (() => void) | null) => this.setBack(onBack),
         };
@@ -107,10 +100,6 @@ export default class GitHub extends Plugin {
               .map((b) => ({ name: b.name, repo: b.repo })),
             host,
           );
-          return;
-        }
-        if (modal?.view === "log") {
-          await renderFullLog(this.api, el, modal.data as LogWindow, host);
           return;
         }
         if (modal?.view === "deployment") {

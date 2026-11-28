@@ -32,7 +32,6 @@ import type { Deployment, DeploymentRun } from "./entries";
 import { sortEntries } from "./entries";
 import {
   BranchError,
-  getJob,
   type Job,
   jobLog,
   logDownloadUrl,
@@ -434,7 +433,6 @@ function matrix(list: Station[], services: string[], open: Open): HTMLElement {
 export interface WindowHost {
   close(): void;
   openSettings(level: "personal" | "project"): void;
-  openModal(options: ModalOptions): void;
   download(file: DownloadFile): void;
   /** The back arrow in the window's head — `null`: none. */
   setBack(onBack: (() => void) | null): void;
@@ -1116,15 +1114,6 @@ function jobLook(job: Job) {
           : { text: t("deployQueued"), tone: "neutral" as const };
 }
 
-/** What a log's window is told: which job, of which deployment. */
-export interface LogWindow {
-  repo: string;
-  jobId: number;
-  name: string;
-  /** Where it ran — the stage, the environment. */
-  context?: string;
-}
-
 /** The file a job's log is saved as. */
 const logFileName = (job: { id: number; name: string }) =>
   `${job.name.replace(/[^\w.-]+/g, "-").replace(/^-|-$/g, "") || "job"}-${job.id}.log`;
@@ -1242,7 +1231,7 @@ function jobHead(
 }
 
 /** A job's log by its steps — or, without them (GitHub gave none), all
- *  of it. The whole of it is the full log's window. */
+ *  of it. The full log has its own view. */
 function jobLogView(log: string, job: Job, label: string): HTMLElement {
   return logView({
     ...(job.steps.length
@@ -1291,30 +1280,34 @@ export async function renderLog(
     if (!logSlot.isConnected) return;
     const logText = "text" in log ? log.text : "";
     const actions = [
-      ...(logText
-        ? [
-            button({
-              label: t("fullLog"),
-              variant: "secondary",
-              size: "sm",
-              onClick: () =>
-                host.openModal({
-                  view: "log",
-                  title: `${job.name} — ${where}`,
-                  size: "xl",
-                  data: {
-                    repo: d.repo,
-                    jobId: job.id,
-                    name: job.name,
-                    context: [d.workflow, where].filter(Boolean).join(" · "),
-                  },
-                }),
-            }),
-          ]
-        : []),
       ...(logText ? [downloadButton(job, logText, host)] : []),
       logMenu(api, d.repo, job, logText, host),
     ];
+    if (logText) {
+      const fullLog = button({
+        label: t("fullLog"),
+        variant: "secondary",
+        size: "sm",
+        onClick: () => {
+          const fullBody = stack(
+            jobHead(job, where, d.workflow ?? null, [
+              downloadButton(job, logText, host),
+              logMenu(api, d.repo, job, logText, host),
+            ]),
+            wholeLogView(logText, job.name),
+          );
+          fullBody.style.gap = body.style.gap;
+          fullBody.style.padding = body.style.padding;
+          el.replaceChildren(fullBody);
+          backTo(host, () => {
+            el.replaceChildren(body);
+            backTo(host, back);
+            fullLog.focus();
+          });
+        },
+      });
+      actions.unshift(fullLog);
+    }
     headSlot.replaceChildren(jobHead(job, where, d.workflow ?? null, actions));
     logSlot.replaceChildren(
       "text" in log
@@ -1352,41 +1345,4 @@ export async function renderLog(
         }),
       ]),
     );
-}
-
-/** A job's whole log, in a wide window of its own: every line as it
- *  came, not split by steps; raw, saved, copied. */
-export async function renderFullLog(
-  api: Api,
-  el: HTMLElement,
-  view: LogWindow,
-  host: WindowHost,
-): Promise<void> {
-  el.replaceChildren(skeleton({ lines: 8 }));
-  const [job, log] = await Promise.all([
-    getJob(api, view.repo, view.jobId),
-    jobLog(api, view.repo, view.jobId),
-  ]);
-  const shown: Job = job ?? {
-    id: view.jobId,
-    name: view.name,
-    url: null,
-    status: "completed",
-    conclusion: null,
-    startedAt: null,
-    completedAt: null,
-    steps: [],
-  };
-  const logText = "text" in log ? log.text : "";
-  const actions = [
-    ...(logText ? [downloadButton(shown, logText, host)] : []),
-    logMenu(api, view.repo, shown, logText, host),
-  ];
-  const body = stack(
-    jobHead(shown, view.context ?? null, null, actions),
-    "text" in log ? wholeLogView(log.text, view.name) : logMissing(log.missing),
-  );
-  body.style.gap = "0.75rem";
-  body.style.padding = "0.25rem 0";
-  el.replaceChildren(body);
 }

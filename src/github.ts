@@ -475,50 +475,6 @@ export async function logDownloadUrl(
     : null;
 }
 
-/** One job, as GitHub has it now. */
-export async function getJob(
-  api: Api,
-  repo: string,
-  jobId: number,
-): Promise<Job | null> {
-  const res = await github<{
-    id: number;
-    name?: string;
-    status?: string;
-    conclusion?: string | null;
-    html_url?: string | null;
-    started_at?: string | null;
-    completed_at?: string | null;
-    steps?: {
-      name?: string;
-      number?: number;
-      status?: string;
-      conclusion?: string | null;
-      started_at?: string | null;
-      completed_at?: string | null;
-    }[];
-  }>(api, `/repos/${repo}/actions/jobs/${jobId}`).catch(() => null);
-  if (res?.status !== 200 || !res.data) return null;
-  const j = res.data;
-  return {
-    id: j.id,
-    name: j.name ?? "job",
-    status: j.status ?? "queued",
-    conclusion: j.conclusion ?? null,
-    url: j.html_url ?? null,
-    startedAt: j.started_at ?? null,
-    completedAt: j.completed_at ?? null,
-    steps: (j.steps ?? []).map((st) => ({
-      name: st.name ?? "",
-      number: st.number ?? 0,
-      status: st.status ?? "queued",
-      conclusion: st.conclusion ?? null,
-      startedAt: st.started_at ?? null,
-      completedAt: st.completed_at ?? null,
-    })),
-  };
-}
-
 export interface PendingDeployment {
   environmentId: number;
   environment: string;

@@ -162,6 +162,84 @@ describe("the GitHub plugin", () => {
     expect(noToken.root.textContent).toContain("or keep your own token");
   });
 
+  it("shows a workflow job's full log in the same window and returns through both views", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const log = "Checking out\nBuild finished";
+    const host = createTestHost({
+      root,
+      context: {
+        slot: { kind: "issuePanel", id: "development" },
+        issueId: "i-1",
+        modal: { view: "run", data: { repo: "acme/web", runId: 42 } },
+      },
+      handlers: {
+        "net.fetch": (params) => {
+          const { url } = params as { url: string };
+          const content = url.endsWith("/logs")
+            ? log
+            : JSON.stringify(
+                url.includes("/jobs?")
+                  ? {
+                      jobs: [
+                        {
+                          id: 7,
+                          name: "Build job",
+                          status: "completed",
+                          conclusion: "success",
+                          steps: [{ name: "Checkout", number: 1 }],
+                        },
+                      ],
+                    }
+                  : {
+                      id: 42,
+                      name: "CI run",
+                      status: "completed",
+                      conclusion: "success",
+                    },
+              );
+          return { status: 200, headers: {}, text: content };
+        },
+      },
+    });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const press = (label: string) => {
+      const control = [...root.querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === label,
+      );
+      if (!control) throw new Error(`Missing button: ${label}`);
+      control.click();
+    };
+    const { unload } = await loadPlugin(GitHub, host);
+    try {
+      await settle();
+      press("Build job");
+      await settle();
+      const step = root.querySelector(".bui-logstep");
+      expect(step?.textContent).toContain("Checkout");
+      const callsBeforeFullLog = host.calls.length;
+
+      press("Full log");
+      expect(host.openedModals).toHaveLength(0);
+      expect(root.querySelector(".bui-logstep")).toBeNull();
+      expect(root.textContent).toContain("Checking out");
+      expect(root.textContent).toContain("Build finished");
+      expect(host.calls).toHaveLength(callsBeforeFullLog);
+
+      expect(host.back).toBeFunction();
+      host.back?.();
+      expect(root.querySelector(".bui-logstep")).toBe(step);
+      expect(host.back).toBeFunction();
+      host.back?.();
+      await settle();
+      expect(root.textContent).toContain("CI run");
+      expect(host.back).toBeNull();
+    } finally {
+      await unload();
+      root.remove();
+    }
+  });
+
   it("opens on the branch — the pull requests too when a badge asked", async () => {
     const pr = {
       kind: "pull_request",
