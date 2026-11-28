@@ -440,6 +440,7 @@ function renderFiles(
     loadMore: () => loadPages(false),
     resolve: resolveReference,
     onInsert: (value) => summary.insert(value),
+    openNative: (picker) => summary.openReferences(picker),
     onBusy: (busy) => {
       insertingReference = busy;
       updateSubmit();
@@ -1300,6 +1301,7 @@ function renderFiles(
                         loadMore: () => loadPages(false),
                         resolve: resolveReference,
                         onInsert: (value) => field.insert(value),
+                        openNative: (picker) => field.openReferences(picker),
                         onDismiss: () => field.focus(),
                         onBusy: (busy) => {
                           insertingLineReference = busy;

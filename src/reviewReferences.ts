@@ -1,5 +1,10 @@
 import {
+  type EditorReferenceSide,
+  parseEditorReferenceRange,
+} from "@barynt/plugin-sdk";
+import {
   button,
+  type EditorReferencePicker,
   notice,
   pickMenu,
   row,
@@ -10,7 +15,7 @@ import {
 import type { PullRequestFile } from "./github";
 import { t } from "./i18n";
 
-export type ReferenceSide = "old" | "new";
+export type ReferenceSide = EditorReferenceSide;
 export type LineRange = { from: number; to: number };
 
 export function fileReference(
@@ -38,22 +43,6 @@ export function fileReference(
   return `[${title.replace(/[\\[\]`*_]/g, "\\$&")}](${href})`;
 }
 
-function parseLines(text: string): LineRange | undefined | null {
-  if (!text.trim()) return undefined;
-  const match = /^(\d+)\s*(?:[-–]\s*(\d+))?$/.exec(text.trim());
-  if (!match) return null;
-  const from = Number(match[1]);
-  const to = Number(match[2] ?? match[1]);
-  if (
-    !Number.isSafeInteger(from) ||
-    !Number.isSafeInteger(to) ||
-    from < 1 ||
-    to < from
-  )
-    return null;
-  return { from, to };
-}
-
 export function reviewReferenceControl(options: {
   files(): readonly PullRequestFile[];
   current(): PullRequestFile | undefined;
@@ -68,6 +57,7 @@ export function reviewReferenceControl(options: {
   onInsert(value: string): void;
   onBusy(busy: boolean): void;
   onDismiss?(): void;
+  openNative?: (picker: EditorReferencePicker) => boolean;
 }) {
   let file: PullRequestFile | undefined;
   let pending = false;
@@ -154,8 +144,37 @@ export function reviewReferenceControl(options: {
   });
   trigger.setAttribute("aria-expanded", "false");
 
+  function nativePicker(): EditorReferencePicker {
+    return {
+      options: () => ({
+        choices: options.files().map(({ filename, status }) => ({
+          id: filename,
+          label: filename,
+          sides:
+            status === "added"
+              ? ["new"]
+              : status === "removed"
+                ? ["old"]
+                : ["new", "old"],
+        })),
+        selected: options.current()?.filename,
+        side: options.initialLocation?.side,
+        line: options.initialLocation?.line,
+        more: options.hasMore(),
+      }),
+      resolve: ({ id, side, lines }) => {
+        const source = options.files().find(({ filename }) => filename === id);
+        if (!source) throw new Error(t("reviewReferenceFailed"));
+        return options.resolve(source, side, lines);
+      },
+      loadMore: options.loadMore,
+      onBusy: options.onBusy,
+    };
+  }
+
   function open(search = false) {
     if (disabled || pending) return;
+    if (options.openNative?.(nativePicker())) return;
     if (panel.hidden) {
       refreshFiles();
       setFile(options.current() ?? options.files()[0]);
@@ -195,7 +214,7 @@ export function reviewReferenceControl(options: {
   }
 
   function sync() {
-    const range = parseLines(lines.value);
+    const range = parseEditorReferenceRange(lines.value);
     add.disabled = disabled || pending || !file || range === null;
     trigger.disabled = disabled || pending;
     picker.disabled = disabled || pending;
@@ -217,7 +236,7 @@ export function reviewReferenceControl(options: {
   }
 
   async function insert() {
-    const range = parseLines(lines.value);
+    const range = parseEditorReferenceRange(lines.value);
     if (add.disabled || !file || range === null) return;
     pending = true;
     message.replaceChildren();
