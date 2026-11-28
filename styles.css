@@ -152,17 +152,87 @@
     opacity: 1;
   }
 }
+.gh-review .gh-review-line-action[data-has-comment] {
+  opacity: 1;
+}
 .gh-review-line-editor-actions {
   justify-content: flex-end;
 }
-.gh-review-notes > .bui-stack {
-  border: 1px solid var(--barynt-color-border);
-  border-radius: var(--barynt-radius-sm);
-  padding: var(--barynt-space-2);
+.gh-review-line-location {
+  gap: var(--barynt-space-2);
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.gh-review-notes {
+  width: min(100%, 40rem);
+  gap: var(--barynt-space-2);
+  padding-inline-start: var(--barynt-space-2);
+  border-inline-start: 2px solid var(--barynt-color-border);
   font-family: var(--barynt-font-family);
 }
+.gh-review-thread,
+.gh-review-comment-draft {
+  border: 1px solid var(--barynt-color-border);
+  border-radius: var(--barynt-radius-md);
+  background: var(--barynt-color-surface-raised);
+}
+.gh-review-thread {
+  gap: 0;
+}
+.gh-review-comment {
+  gap: var(--barynt-space-2);
+  padding: var(--barynt-space-2) var(--barynt-space-3);
+}
+.gh-review-comment + .gh-review-comment {
+  border-block-start: 1px solid var(--barynt-color-border);
+}
+.gh-review-comment-heading {
+  gap: var(--barynt-space-2);
+  flex-wrap: wrap;
+}
+.gh-review-comment-link,
+.gh-review-draft-actions {
+  margin-inline-start: auto;
+  color: var(--barynt-color-text-subtle);
+  font-size: var(--barynt-font-size-xs);
+}
+.gh-review-draft-actions,
+.gh-review-tagged-comment {
+  gap: var(--barynt-space-1);
+}
+.gh-review-comment-draft {
+  border-color: color-mix(
+    in srgb,
+    var(--barynt-color-warning) 42%,
+    var(--barynt-color-border)
+  );
+}
+.gh-review-comment .gh-review-suggestion {
+  border-inline-start: 2px solid var(--barynt-color-info);
+  margin-block-start: var(--barynt-space-1);
+}
+.gh-review-dialog .bui-dialog-body > .bui-stack > .bui-stack:empty,
 .gh-review-template-menu[hidden] {
   display: none;
+}
+.gh-review-dialog .gh-review-outcome .bui-options {
+  gap: var(--barynt-space-1);
+}
+.gh-review-dialog .gh-review-outcome .bui-check {
+  padding: var(--barynt-space-1) var(--barynt-space-2);
+  border-radius: var(--barynt-radius-sm);
+}
+.gh-review-dialog .gh-review-outcome .bui-check:has(input:checked) {
+  background: var(--barynt-color-surface-hovered);
+}
+.gh-review-dialog .gh-review-draft-overview .bui-accordion-body > .bui-stack {
+  gap: var(--barynt-space-1);
+}
+.gh-review-dialog .gh-review-draft-jump {
+  justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 @media (max-width: 44rem) {
   .gh-review {

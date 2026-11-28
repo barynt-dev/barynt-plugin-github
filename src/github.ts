@@ -56,6 +56,8 @@ export interface ReviewComment {
   side: "LEFT" | "RIGHT";
   body: string;
   html_url: string;
+  created_at?: string;
+  in_reply_to_id?: number;
   user: { login: string } | null;
 }
 

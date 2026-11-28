@@ -1,6 +1,8 @@
 import { BaryntError, type Plugin } from "@barynt/plugin-sdk";
 import {
+  accordion,
   alignFileDiff,
+  avatar,
   badge,
   button,
   checkbox,
@@ -21,6 +23,7 @@ import {
   pathChange,
   popover,
   progressBar,
+  radioGroup,
   row,
   skeleton,
   splitPane,
@@ -47,6 +50,7 @@ import {
   fileExtension,
   reviewFileTree,
 } from "./reviewFileTree";
+import { ago, formatDateTime } from "./time";
 
 type Api = Plugin["api"];
 type Draft = {
@@ -133,14 +137,23 @@ function renderFiles(
   const openGroups = new Map<string, boolean>();
   let saveProgress = Promise.resolve();
   let onlyUnseen = false;
-  const eventChoices: { value: ReviewEvent; label: string }[] = [
-    { value: "COMMENT", label: t("reviewComment") },
+  const eventChoices: { value: ReviewEvent; label: string; hint: string }[] = [
+    {
+      value: "COMMENT",
+      label: t("reviewComment"),
+      hint: t("reviewCommentHint"),
+    },
     ...(!revision.draft
       ? [
-          { value: "APPROVE" as const, label: t("reviewApprove") },
+          {
+            value: "APPROVE" as const,
+            label: t("reviewApprove"),
+            hint: t("reviewApproveHint"),
+          },
           {
             value: "REQUEST_CHANGES" as const,
             label: t("reviewRequestChanges"),
+            hint: t("reviewRequestChangesHint"),
           },
         ]
       : []),
@@ -164,6 +177,8 @@ function renderFiles(
   let more = first.more;
   let sending = false;
   let lineEditor: ReturnType<typeof popover> | undefined;
+  const lineActions = new Map<string, HTMLButtonElement>();
+  let draftToEdit: Draft | undefined;
   let loadingMore = false;
   let outdated = false;
   const mayReview = revision.state === "open";
@@ -367,28 +382,13 @@ function renderFiles(
         },
       })),
   });
-  let reviewEvent: ReviewEvent = "COMMENT";
-  const outcome = menuButton({
+  const outcome = radioGroup({
     label: t("reviewOutcome"),
-    text: t("reviewComment"),
-    items: () =>
-      eventChoices.map(({ value, label }) => ({
-        label,
-        selected: value === reviewEvent,
-        onClick: () => {
-          reviewEvent = value;
-          outcome.setText(label);
-          outcome.focus();
-          updateSubmit();
-        },
-      })),
+    options: eventChoices,
+    value: "COMMENT",
+    onChange: () => updateSubmit(),
   });
-  const summary = markdownEditor({
-    label: t("reviewSummary"),
-    baseUrl,
-    rows: 4,
-    onInput: () => updateSubmit(),
-  });
+  outcome.el.classList.add("gh-review-outcome");
   const send = button({
     label: t("reviewSend"),
     variant: "primary",
@@ -417,7 +417,53 @@ function renderFiles(
   });
   templateMenu.classList.add("gh-review-template-menu");
   templateMenu.hidden = true;
-  const outcomeField = row(outcome, templateMenu);
+  const summary = markdownEditor({
+    label: t("reviewSummary"),
+    placeholder: t("reviewSummaryPlaceholder"),
+    hint: t("reviewSummaryHint"),
+    baseUrl,
+    rows: 4,
+    actions: [templateMenu],
+    onInput: () => updateSubmit(),
+  });
+  const reviewProgress = text({ text: "", tone: "subtle", size: "xs" });
+  const reviewDrafts = stack();
+  reviewDrafts.classList.add("gh-review-draft-overview");
+
+  function showReviewContext() {
+    const total = Math.max(files.length, revision.changed_files);
+    reviewProgress.textContent = `#${number} · ${t("reviewViewedProgress", { viewed: viewed.size, total })}`;
+    const entries = [...drafts.values()];
+    reviewDrafts.replaceChildren(
+      ...(entries.length
+        ? [
+            accordion({
+              items: [
+                {
+                  title: t("reviewDrafts", { count: entries.length }),
+                  content: stack(
+                    ...entries.map((draft) => {
+                      const edit = button({
+                        label: `${draft.path} · ${lineLocation(draft.side, draft.line)}`,
+                        icon: "pencil",
+                        size: "sm",
+                        variant: "ghost",
+                        onClick: () => {
+                          draftToEdit = draft;
+                          review.close();
+                        },
+                      });
+                      edit.classList.add("gh-review-draft-jump");
+                      return edit;
+                    }),
+                  ),
+                },
+              ],
+            }),
+          ]
+        : []),
+    );
+  }
 
   async function loadTemplates() {
     if (loadingTemplates || templates) return;
@@ -457,7 +503,14 @@ function renderFiles(
   const review = dialog({
     title: t("reviewFinish"),
     content: [
-      stack(outcomeField, summary.el, templateFeedback, reviewFeedback),
+      stack(
+        reviewProgress,
+        reviewDrafts,
+        outcome.el,
+        summary.el,
+        templateFeedback,
+        reviewFeedback,
+      ),
     ],
     actions: [
       button({
@@ -467,7 +520,18 @@ function renderFiles(
       }),
       send,
     ],
-    onClose: () => reviewToggle.focus(),
+    onClose: () => {
+      reviewToggle.focus();
+      const draft = draftToEdit;
+      if (!draft) return;
+      const file = files.find(({ filename }) => filename === draft.path);
+      if (!file) {
+        draftToEdit = undefined;
+        return;
+      }
+      if (file !== selected) chooseFile(file, true);
+      else if (viewer) openPendingDraft();
+    },
   });
   const reviewToggle = button({
     label: t("reviewFinish"),
@@ -475,12 +539,14 @@ function renderFiles(
     size: "sm",
     onClick: () => {
       if (review.el.open) return;
+      showReviewContext();
       review.open();
       void loadTemplates();
-      if (!outcome.disabled) outcome.focus();
+      if (!summary.disabled) summary.focus();
     },
   });
   reviewToggle.setAttribute("aria-haspopup", "dialog");
+  review.el.classList.add("gh-review-dialog");
 
   function reportReviewIssue(message: string) {
     const slot = review.el.open ? reviewFeedback : status;
@@ -493,7 +559,7 @@ function renderFiles(
       insertingTemplate ||
       Boolean(lineEditor) ||
       outdated ||
-      (reviewEvent !== "APPROVE" && !summary.value.trim());
+      (outcome.value !== "APPROVE" && !summary.value.trim());
     summary.disabled = sending;
     outcome.disabled = sending;
     templateMenu.disabled = sending || insertingTemplate;
@@ -523,7 +589,7 @@ function renderFiles(
       }
       const result = await submitPullReview(api, repo, number, {
         commit_id: revision.head.sha,
-        event: reviewEvent,
+        event: outcome.value as ReviewEvent,
         ...(summary.value.trim() && { body: summary.value.trim() }),
         ...(drafts.size > 0 && { comments: [...drafts.values()] }),
       });
@@ -537,8 +603,7 @@ function renderFiles(
       drafts.clear();
       summary.value = "";
       templateFeedback.replaceChildren();
-      reviewEvent = "COMMENT";
-      outcome.setText(t("reviewComment"));
+      outcome.value = "COMMENT";
       if (review.el.open) review.close();
       drawFile();
       status.replaceChildren(
@@ -976,6 +1041,7 @@ function renderFiles(
     if (!selected) return;
     const file = selected;
     lineEditor?.close();
+    lineActions.clear();
     updateSubmit();
     const patch = file.patch ? parseUnifiedDiff(file.patch) : [];
     const previousPath = file.previous_filename;
@@ -1087,29 +1153,25 @@ function renderFiles(
                     return;
                   const number = address.line;
                   const label = t("reviewAddLine", { line: number });
+                  const key = keyFor(file.filename, number, address.side);
+                  const hasComment = drafts.has(key) || comments.has(key);
                   const action = button({
                     label,
-                    icon: "plus",
+                    icon: hasComment ? "message-square" : "plus",
                     iconOnly: true,
                     size: "sm",
                     variant: "ghost",
                     onClick: () => {
                       if (sending || outdated) return;
-                      const key = keyFor(file.filename, number, address.side);
                       const previous = drafts.get(key);
                       const alreadyOpen =
                         action.getAttribute("aria-expanded") === "true";
                       lineEditor?.close();
                       if (alreadyOpen) return;
-                      const field = markdownEditor({
-                        label,
-                        baseUrl,
-                        value: previous?.body ?? "",
-                        rows: 3,
-                        onInput: () => updateDraftControls(),
-                      });
                       const save = button({
-                        label: t("reviewSaveDraft"),
+                        label: t(
+                          previous ? "reviewUpdateDraft" : "reviewAddToReview",
+                        ),
                         size: "sm",
                         variant: "primary",
                         onClick: () => {
@@ -1155,49 +1217,46 @@ function renderFiles(
                         tagMenu.setText(t(tag?.label ?? "reviewTagNone"));
                         save.disabled = !draftContent(field.value).trim();
                       }
-                      updateDraftControls();
-                      const writingTools = row(
-                        tagMenu,
+                      const suggestion =
                         address.side === "RIGHT" &&
-                          button({
-                            label: t("reviewSuggestCode"),
-                            icon: "pencil",
-                            size: "sm",
-                            variant: "ghost",
-                            onClick: () => {
-                              const existing =
-                                /^(`{3,})suggestion\r?\n([\s\S]*?)\r?\n\1$/m.exec(
-                                  field.value,
-                                );
-                              if (existing) {
-                                const start =
-                                  existing.index +
-                                  existing[0].indexOf("\n") +
-                                  1;
-                                field.select(start, start + existing[2].length);
-                                return;
-                              }
-                              const fence = "`".repeat(
-                                Math.max(
-                                  3,
-                                  ...Array.from(
-                                    line.text.matchAll(/`+/g),
-                                    (match) => match[0].length + 1,
-                                  ),
-                                ),
-                              );
-                              const current = field.value.trimEnd();
-                              const before = current ? `${current}\n\n` : "";
-                              const opening = `${before}${fence}suggestion\n`;
-                              field.value = `${opening}${line.text}\n${fence}`;
-                              updateDraftControls();
-                              field.select(
-                                opening.length,
-                                opening.length + line.text.length,
-                              );
-                            },
-                          }),
+                        button({
+                          label: t("reviewSuggestCode"),
+                          icon: "pencil",
+                          iconOnly: true,
+                          size: "sm",
+                          variant: "ghost",
+                          onClick: () => {
+                            const edit = codeSuggestion(field.value, line.text);
+                            field.value = edit.body;
+                            updateDraftControls();
+                            field.select(edit.from, edit.to);
+                          },
+                        });
+                      const field = markdownEditor({
+                        label,
+                        hideLabel: true,
+                        placeholder: t("reviewLinePlaceholder"),
+                        baseUrl,
+                        value: previous?.body ?? "",
+                        rows: 4,
+                        actions: [tagMenu, suggestion],
+                        onInput: updateDraftControls,
+                      });
+                      updateDraftControls();
+                      const location = row(
+                        text({
+                          text: lineLocation(address.side, number),
+                          weight: "semibold",
+                          size: "sm",
+                        }),
+                        text({
+                          text: filePath(file.filename).name,
+                          mono: true,
+                          tone: "subtle",
+                          size: "xs",
+                        }),
                       );
+                      location.classList.add("gh-review-line-location");
                       const actions = row(
                         button({
                           label: t("reviewCancel"),
@@ -1211,7 +1270,7 @@ function renderFiles(
                       lineEditor = popover({
                         anchor: action,
                         label,
-                        content: [stack(writingTools, field.el, actions)],
+                        content: [stack(location, field.el, actions)],
                         onClose: () => {
                           lineEditor = undefined;
                           updateSubmit();
@@ -1221,12 +1280,15 @@ function renderFiles(
                       field.focus();
                     },
                   });
+                  lineActions.set(key, action);
                   action.classList.add("gh-review-line-action");
+                  if (hasComment) action.dataset.hasComment = "";
                   action.setAttribute("aria-haspopup", "dialog");
                   action.setAttribute("aria-expanded", "false");
                   return action;
                 }
               : undefined,
+            annotationWidth: "full",
             annotation: (line, side) => {
               const address = anchor(line, side);
               if (address.line === undefined) return;
@@ -1234,36 +1296,90 @@ function renderFiles(
               const existing = comments.get(key) ?? [];
               const draft = drafts.get(key);
               if (!existing.length && !draft) return;
+              const context = text({
+                text: lineLocation(address.side, address.line),
+                size: "xs",
+                tone: "subtle",
+                weight: "semibold",
+              });
               const notes = stack(
-                ...existing.map((comment) =>
-                  stack(
-                    link({
-                      text: comment.user?.login ?? t("reviewComment"),
-                      href: comment.html_url,
+                context,
+                ...reviewThreads(existing).map((thread) => {
+                  const group = stack(
+                    ...thread.map((comment) => {
+                      const author = comment.user?.login ?? t("reviewComment");
+                      const date =
+                        typeof comment.created_at === "string" &&
+                        Date.parse(comment.created_at);
+                      const permalink = link({
+                        text: date
+                          ? ago(comment.created_at ?? "")
+                          : t("openOnGitHub"),
+                        href: comment.html_url,
+                      });
+                      permalink.classList.add("gh-review-comment-link");
+                      if (date) permalink.title = formatDateTime(date);
+                      const identity = row(
+                        avatar({ name: author, size: "sm" }),
+                        text({ text: author, weight: "semibold", size: "sm" }),
+                        permalink,
+                      );
+                      identity.classList.add("gh-review-comment-heading");
+                      const commentBody = stack(
+                        identity,
+                        formatComment(comment.body, baseUrl),
+                      );
+                      commentBody.classList.add("gh-review-comment");
+                      return commentBody;
                     }),
-                    markdown({ text: comment.body, baseUrl }),
-                  ),
-                ),
+                  );
+                  group.classList.add("gh-review-thread");
+                  return group;
+                }),
               );
               notes.classList.add("gh-review-notes");
-              if (draft)
-                notes.append(
-                  stack(
-                    text({ text: t("reviewDraft"), weight: "semibold" }),
-                    markdown({ text: draft.body, baseUrl }),
-                    button({
-                      label: t("reviewRemoveDraft"),
-                      size: "sm",
-                      variant: "ghost",
-                      onClick: () => {
-                        if (sending) return;
-                        drafts.delete(key);
-                        updateSubmit();
-                        drawFile({ scroll: diff.scrollTop, focus: true });
-                      },
-                    }),
-                  ),
+              if (draft) {
+                const draftActions = row(
+                  button({
+                    label: t("reviewEditDraft"),
+                    icon: "pencil",
+                    iconOnly: true,
+                    size: "sm",
+                    variant: "ghost",
+                    onClick: () => {
+                      draftToEdit = draft;
+                      openPendingDraft();
+                    },
+                  }),
+                  button({
+                    label: t("reviewRemoveDraft"),
+                    icon: "trash",
+                    iconOnly: true,
+                    size: "sm",
+                    variant: "ghost",
+                    onClick: () => {
+                      if (sending) return;
+                      drafts.delete(key);
+                      drawFile({ scroll: diff.scrollTop, focus: true });
+                    },
+                  }),
                 );
+                draftActions.classList.add("gh-review-draft-actions");
+                const draftHeader = row(
+                  badge({ text: t("reviewDraft"), tone: "warning" }),
+                  draftActions,
+                );
+                draftHeader.classList.add("gh-review-comment-heading");
+                const draftCard = stack(
+                  draftHeader,
+                  formatComment(draft.body, baseUrl),
+                );
+                draftCard.classList.add(
+                  "gh-review-comment",
+                  "gh-review-comment-draft",
+                );
+                notes.append(draftCard);
+              }
               return notes;
             },
           })
@@ -1352,12 +1468,28 @@ function renderFiles(
           sourceJump = undefined;
         }
         if (position.focus) viewer.focus();
+        if (!review.el.open) openPendingDraft();
       }
     }
   }
 
+  function openPendingDraft() {
+    const draft = draftToEdit;
+    if (!draft || selected?.filename !== draft.path) return;
+    const action = lineActions.get(keyFor(draft.path, draft.line, draft.side));
+    // Compact context rows expose the new-side action only.
+    if (!action?.isConnected && !split) {
+      selectDiffLayout(true);
+      return;
+    }
+    draftToEdit = undefined;
+    if (!action?.isConnected) return;
+    action.scrollIntoView({ block: "nearest", inline: "nearest" });
+    action.click();
+  }
+
   async function loadComments() {
-    const received = new Map<string, ReviewComment[]>();
+    const received: ReviewComment[] = [];
     let next = true;
     try {
       for (let page = 1; next && page <= 10; page++) {
@@ -1368,15 +1500,22 @@ function renderFiles(
           "comments",
           page,
         );
-        for (const comment of response.items) {
-          const key = keyFor(comment.path, comment.line, comment.side);
-          const group = received.get(key) ?? [];
-          group.push(comment);
-          received.set(key, group);
-        }
+        received.push(...response.items);
         next = response.more;
       }
-      for (const [key, group] of received) comments.set(key, group);
+      const byId = new Map(received.map((comment) => [comment.id, comment]));
+      comments.clear();
+      for (const comment of received) {
+        const parent =
+          comment.in_reply_to_id === undefined
+            ? undefined
+            : byId.get(comment.in_reply_to_id);
+        const location = parent ?? comment;
+        const key = keyFor(location.path, location.line, location.side);
+        const group = comments.get(key) ?? [];
+        group.push(comment);
+        comments.set(key, group);
+      }
       if (!lineEditor && !detail.contains(document.activeElement))
         drawFile({ scroll: viewer?.scrollTop });
       commentStatus.replaceChildren(
@@ -1479,14 +1618,82 @@ function anchor(line: DiffLine, side: "old" | "new") {
 }
 
 const commentTags = [
-  { prefix: "", label: "reviewTagNone" },
-  { prefix: "issue", label: "reviewTagIssue" },
-  { prefix: "question", label: "reviewTagQuestion" },
-  { prefix: "suggestion", label: "reviewTagSuggestion" },
-  { prefix: "nitpick", label: "reviewTagNitpick" },
-  { prefix: "praise", label: "reviewTagPraise" },
+  { prefix: "", label: "reviewTagNone", tone: "neutral" },
+  { prefix: "issue", label: "reviewTagIssue", tone: "warning" },
+  { prefix: "question", label: "reviewTagQuestion", tone: "info" },
+  { prefix: "suggestion", label: "reviewTagSuggestion", tone: "info" },
+  { prefix: "nitpick", label: "reviewTagNitpick", tone: "neutral" },
+  { prefix: "praise", label: "reviewTagPraise", tone: "success" },
 ] as const;
 
 const tagPattern = /^\*\*(issue|question|suggestion|nitpick|praise):\*\* ?/;
 const draftTag = (body: string) => tagPattern.exec(body)?.[1] ?? "";
 const draftContent = (body: string) => body.replace(tagPattern, "");
+
+function lineLocation(side: Draft["side"], line: number) {
+  return t("reviewLineLocation", {
+    side: t(side === "LEFT" ? "reviewBefore" : "reviewAfter"),
+    line,
+  });
+}
+
+function formatComment(body: string, baseUrl: string) {
+  const tag = commentTags.find(
+    ({ prefix }) => prefix && prefix === draftTag(body),
+  );
+  const rendered = markdown({ text: draftContent(body), baseUrl });
+  for (const code of rendered.querySelectorAll("code.language-suggestion")) {
+    const block = code.parentElement;
+    if (!block) continue;
+    block.classList.add("gh-review-suggestion");
+    block.before(
+      text({
+        text: t("reviewCodeSuggestion"),
+        size: "xs",
+        weight: "semibold",
+        tone: "subtle",
+      }),
+    );
+  }
+  if (!tag) return rendered;
+  const tagged = stack(
+    row(badge({ text: t(tag.label), tone: tag.tone })),
+    rendered,
+  );
+  tagged.classList.add("gh-review-tagged-comment");
+  return tagged;
+}
+
+function reviewThreads(comments: ReviewComment[]): ReviewComment[][] {
+  const threads = new Map<number, ReviewComment[]>();
+  for (const comment of comments) {
+    const id = comment.in_reply_to_id ?? comment.id;
+    const thread = threads.get(id) ?? [];
+    if (comment.in_reply_to_id === undefined) thread.unshift(comment);
+    else thread.push(comment);
+    threads.set(id, thread);
+  }
+  return [...threads.values()];
+}
+
+function codeSuggestion(body: string, line: string) {
+  const existing = /^(`{3,})suggestion\r?\n([\s\S]*?)\r?\n\1$/m.exec(body);
+  if (existing) {
+    const from = existing.index + existing[0].indexOf("\n") + 1;
+    return { body, from, to: from + existing[2].length };
+  }
+  const fence = "`".repeat(
+    Math.max(
+      3,
+      ...Array.from(line.matchAll(/`+/g), (match) => match[0].length + 1),
+    ),
+  );
+  const current = body.trimEnd();
+  const before = current ? `${current}\n\n` : "";
+  const opening = `${before}${fence}suggestion\n`;
+  return {
+    body: `${opening}${line}\n${fence}`,
+    from: opening.length,
+    to: opening.length + line.length,
+  };
+}

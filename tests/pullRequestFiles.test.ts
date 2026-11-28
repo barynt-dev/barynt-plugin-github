@@ -136,9 +136,20 @@ function view(
               path: "src/change.ts",
               line: 10,
               side: "LEFT",
-              body: "Existing comment",
+              body: "**question:** Existing comment",
+              created_at: "2026-11-28T10:00:00Z",
               user: { login: "alice" },
               html_url: "https://github.com/acme/web/pull/42#discussion_r4",
+            },
+            {
+              id: 5,
+              path: "src/change.ts",
+              line: null,
+              side: "LEFT",
+              body: "Thread reply",
+              user: { login: "bob" },
+              in_reply_to_id: 4,
+              html_url: "https://github.com/acme/web/pull/42#discussion_r5",
             },
           ];
         } else {
@@ -220,6 +231,11 @@ it("shows split diffs, filters files and sends inline drafts with a personal rev
   expect(
     root.querySelector(".bui-code-diff-annotation")?.textContent,
   ).toContain("Existing comment");
+  const thread = root.querySelector(".gh-review-thread");
+  expect(thread?.closest("td")?.colSpan).toBe(2);
+  expect(thread?.querySelector(".bui-badge")?.textContent).toBe("Question");
+  expect(thread?.querySelectorAll(".gh-review-comment")).toHaveLength(2);
+  expect(thread?.textContent).toContain("Thread reply");
   expect(root.querySelector(".bui-code-diff-versions")).not.toBeNull();
   expect(
     root.querySelector(".bui-code-diff-added")?.previousElementSibling
@@ -238,7 +254,7 @@ it("shows split diffs, filters files and sends inline drafts with a personal rev
     draft.value = "Could this use a clearer name?";
     draft.dispatchEvent(new win.Event("input") as unknown as Event);
   }
-  byText("Save draft comment")?.click();
+  byText("Add to review")?.click();
   await settle();
   expect(root.textContent).toContain("1 draft line comment");
   expect(root.querySelector(".bui-popover")).toBeNull();
@@ -258,8 +274,12 @@ it("shows split diffs, filters files and sends inline drafts with a personal rev
   if (!review) throw new Error("Review dialog did not open");
   expect(root.contains(review)).toBe(false);
   expect(
-    review.querySelector('button[aria-label="Review outcome"]')?.textContent,
-  ).toBe("Comment");
+    review.querySelector<HTMLInputElement>('input[value="COMMENT"]')?.checked,
+  ).toBe(true);
+  expect(review.querySelectorAll('input[type="radio"]')).toHaveLength(3);
+  expect(
+    review.querySelector(".gh-review-draft-overview")?.textContent,
+  ).toContain("1 draft line comment");
   const summary = review.querySelector("textarea");
   if (summary) {
     summary.value = "One clarification";
@@ -478,18 +498,14 @@ it("preserves the review when the PR changes before submission", async () => {
   byText("Submit review")?.click();
   const review = document.querySelector<HTMLDialogElement>("dialog[open]");
   if (!review) throw new Error("Review dialog did not open");
-  const outcome = review.querySelector<HTMLButtonElement>(
-    'button[aria-label="Review outcome"]',
-  );
-  outcome?.click();
-  byMenuText(review, "Approve")?.click();
-  expect(outcome?.textContent).toBe("Approve");
+  const outcome = chooseOutcome(review, "APPROVE");
+  expect(outcome.checked).toBe(true);
   byText("Cancel", review)?.click();
   await settle();
   expect(review.open).toBe(false);
   byText("Submit review")?.click();
   expect(review.open).toBe(true);
-  expect(outcome?.textContent).toBe("Approve");
+  expect(outcome.checked).toBe(true);
   changeHead();
   byText("Submit to GitHub", review)?.click();
   await settle();
@@ -512,8 +528,12 @@ it("writes Markdown, applies a comment tag and sends a GitHub code suggestion", 
     .querySelector<HTMLButtonElement>('button[aria-label="Comment tag"]')
     ?.click();
   byMenuText(editor, "Suggestion")?.click();
-  expect(byText("Save draft comment", editor)?.disabled).toBe(true);
-  byText("Suggest code change", editor)?.click();
+  expect(byText("Add to review", editor)?.disabled).toBe(true);
+  editor
+    .querySelector<HTMLButtonElement>(
+      'button[aria-label="Suggest code change"]',
+    )
+    ?.click();
   const area = editor.querySelector("textarea");
   if (!area) throw new Error("Missing Markdown field");
   expect(area.value.slice(area.selectionStart, area.selectionEnd)).toBe("new");
@@ -526,15 +546,23 @@ it("writes Markdown, applies a comment tag and sends a GitHub code suggestion", 
   expect(editor.querySelector(".bui-markdown code")?.textContent).toBe(
     "better\n",
   );
-  byText("Save draft comment", editor)?.click();
+  byText("Add to review", editor)?.click();
   await settle();
   byText("Submit review")?.click();
   const review = document.querySelector<HTMLDialogElement>("dialog[open]");
   if (!review) throw new Error("Missing review dialog");
-  review
-    .querySelector<HTMLButtonElement>('button[aria-label="Review outcome"]')
-    ?.click();
-  byMenuText(review, "Approve")?.click();
+  const jump = review.querySelector<HTMLButtonElement>(".gh-review-draft-jump");
+  expect(jump?.textContent).toContain("src/change.ts · After · line 10");
+  jump?.click();
+  await settle();
+  const edited = root.querySelector<HTMLTextAreaElement>(
+    ".bui-popover textarea",
+  );
+  expect(edited?.value).toContain("better");
+  byText("Update draft")?.click();
+  await settle();
+  byText("Submit review")?.click();
+  chooseOutcome(review, "APPROVE");
   byText("Submit to GitHub", review)?.click();
   await settle();
   expect(writes).toMatchObject([
@@ -583,3 +611,16 @@ it("inserts a repository review template from the base revision and previews it 
   ).not.toBeNull();
   expect(writes).toEqual([]);
 });
+
+function chooseOutcome(
+  review: HTMLElement,
+  value: "APPROVE" | "REQUEST_CHANGES",
+) {
+  const input = review.querySelector<HTMLInputElement>(
+    `input[value="${value}"]`,
+  );
+  if (!input) throw new Error("Review outcome missing");
+  input.checked = true;
+  input.dispatchEvent(new win.Event("change") as unknown as Event);
+  return input;
+}
