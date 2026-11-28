@@ -1279,6 +1279,7 @@ function jobLogView(log: string, job: Job, label: string): HTMLElement {
     tools: true,
     bulkFold: false,
     maxHeight: 420,
+    maxStepsHeight: 460,
     label,
   });
 }
