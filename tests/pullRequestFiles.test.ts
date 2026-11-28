@@ -40,11 +40,15 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 function view(
   withRename = false,
   saved?: { revision: string; files: string[] },
-  draft = false,
+  initialDraft = false,
+  canChangeStage = false,
 ) {
+  let draft = initialDraft;
   let head = "head-before";
   let submitted = 0;
   const writes: unknown[] = [];
+  const stageWrites: { as?: string; operation: string; variables: unknown }[] =
+    [];
   const templateRefs: (string | null)[] = [];
   const progressWrites: unknown[] = [];
   const host = createTestHost({
@@ -63,7 +67,35 @@ function view(
         };
         const url = new URL(request.url);
         let data: unknown;
-        if (request.method === "POST") {
+        if (url.pathname === "/graphql") {
+          const { query, variables } = JSON.parse(request.body ?? "") as {
+            query: string;
+            variables: unknown;
+          };
+          if (query.startsWith("query")) {
+            data = {
+              data: {
+                repository: {
+                  viewerPermission: "READ",
+                  pullRequest: {
+                    id: "test-pr",
+                    viewerDidAuthor: canChangeStage,
+                    state: "OPEN",
+                  },
+                },
+              },
+            };
+          } else {
+            draft = query.includes("convertPullRequestToDraft");
+            const operation = draft
+              ? "convertPullRequestToDraft"
+              : "markPullRequestReadyForReview";
+            stageWrites.push({ as: request.as, operation, variables });
+            data = {
+              data: { [operation]: { pullRequest: { isDraft: draft } } },
+            };
+          }
+        } else if (request.method === "POST") {
           writes.push({ as: request.as, body: JSON.parse(request.body ?? "") });
           data = {};
         } else if (url.pathname.includes("/compare/")) {
@@ -167,7 +199,7 @@ function view(
       },
     },
   });
-  const root = pullRequestFiles(createApi(host), pr, () => submitted++);
+  const root = pullRequestFiles(createApi(host), { ...pr }, () => submitted++);
   document.body.append(root);
   const byText = (label: string, within: ParentNode = root) =>
     [...within.querySelectorAll("button")].find((b) => b.textContent === label);
@@ -175,6 +207,7 @@ function view(
     root,
     byText,
     writes,
+    stageWrites,
     templateRefs,
     progressWrites,
     submitted: () => submitted,
@@ -677,6 +710,47 @@ it("skips the outcome picker and submits a comment for draft pull requests", asy
   expect(writes).toMatchObject([
     { body: { event: "COMMENT", body: "Draft feedback" } },
   ]);
+});
+
+it("changes the PR stage through GitHub and preserves the unsent review", async () => {
+  const { byText, writes, stageWrites } = view(false, undefined, false, true);
+  await settle();
+  byText("Submit review")?.click();
+  await settle();
+  const review = document.querySelector<HTMLDialogElement>("dialog[open]");
+  if (!review) throw new Error("Missing review dialog");
+  const area = review.querySelector("textarea");
+  if (!area) throw new Error("Missing summary");
+  area.value = "Still working on this review";
+  area.dispatchEvent(new win.Event("input") as unknown as Event);
+  expect(review.querySelector(".gh-review-outcome")).not.toBeNull();
+  byText("Convert to draft", review)?.click();
+  await settle();
+  expect(review.querySelector(".gh-review-outcome")).toBeNull();
+  expect(area.value).toBe("Still working on this review");
+  expect(review.textContent).toContain(
+    "The pull request is a draft on GitHub.",
+  );
+  byText("Mark ready for review", review)?.click();
+  await settle();
+  expect(review.querySelector(".gh-review-outcome")).not.toBeNull();
+  expect(area.value).toBe("Still working on this review");
+  expect(review.textContent).toContain(
+    "The pull request is ready for review on GitHub.",
+  );
+  expect(stageWrites).toEqual([
+    {
+      as: "person",
+      operation: "convertPullRequestToDraft",
+      variables: { input: { pullRequestId: "test-pr" } },
+    },
+    {
+      as: "person",
+      operation: "markPullRequestReadyForReview",
+      variables: { input: { pullRequestId: "test-pr" } },
+    },
+  ]);
+  expect(writes).toEqual([]);
 });
 
 it("inserts a permalink to the current line directly from its comment editor", async () => {

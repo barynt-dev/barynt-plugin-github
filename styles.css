@@ -215,6 +215,9 @@
 .gh-review-template-menu[hidden] {
   display: none;
 }
+.gh-review-stage-action {
+  align-items: flex-start;
+}
 .gh-review-submit-progress {
   gap: var(--barynt-space-2);
 }

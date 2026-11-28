@@ -33,10 +33,12 @@ import {
 } from "@barynt/plugin-sdk/ui";
 import type { PullRequest } from "./entries";
 import {
+  changePullReviewStage,
   type PullRequestFile,
   pullReviewBase,
   pullReviewPage,
   pullReviewSource,
+  pullReviewStageAccess,
   pullReviewTemplates,
   type ReviewComment,
   type ReviewEvent,
@@ -158,20 +160,16 @@ function renderFiles(
       label: t("reviewComment"),
       hint: t("reviewCommentHint"),
     },
-    ...(!revision.draft
-      ? [
-          {
-            value: "APPROVE" as const,
-            label: t("reviewApprove"),
-            hint: t("reviewApproveHint"),
-          },
-          {
-            value: "REQUEST_CHANGES" as const,
-            label: t("reviewRequestChanges"),
-            hint: t("reviewRequestChangesHint"),
-          },
-        ]
-      : []),
+    {
+      value: "APPROVE",
+      label: t("reviewApprove"),
+      hint: t("reviewApproveHint"),
+    },
+    {
+      value: "REQUEST_CHANGES",
+      label: t("reviewRequestChanges"),
+      hint: t("reviewRequestChangesHint"),
+    },
   ];
   let selected =
     files.find((file) => file.status === "modified" && file.patch) ??
@@ -397,16 +395,95 @@ function renderFiles(
         },
       })),
   });
-  const outcome =
-    eventChoices.length > 1
-      ? radioGroup({
-          label: t("reviewOutcome"),
-          options: eventChoices,
-          value: "COMMENT",
-          onChange: () => updateSubmit(),
-        })
-      : undefined;
-  outcome?.el.classList.add("gh-review-outcome");
+  const outcomeSlot = stack();
+  function newOutcome() {
+    if (revision.draft) return undefined;
+    const input = radioGroup({
+      label: t("reviewOutcome"),
+      options: eventChoices,
+      value: "COMMENT",
+      onChange: () => updateSubmit(),
+    });
+    input.el.classList.add("gh-review-outcome");
+    return input;
+  }
+  let outcome = newOutcome();
+  if (outcome) outcomeSlot.append(outcome.el);
+  const stageSlot = stack();
+  stageSlot.classList.add("gh-review-stage-action");
+  let stageId: string | null | undefined;
+  let checkingStage = false;
+  let changingStage = false;
+  let stageAction: HTMLButtonElement | undefined;
+
+  function drawStageAction() {
+    if (!stageId) return;
+    stageAction = button({
+      label: t(revision.draft ? "reviewMarkReady" : "reviewConvertDraft"),
+      variant: "ghost",
+      size: "sm",
+      onClick: () => void changeStage(),
+    });
+    stageSlot.replaceChildren(stageAction);
+    updateSubmit();
+  }
+
+  async function loadStageAccess() {
+    if (stageId !== undefined || checkingStage) return;
+    checkingStage = true;
+    try {
+      stageId = await pullReviewStageAccess(api, repo, number);
+      drawStageAction();
+    } catch {
+      // The review can still be written without access to PR state changes.
+    } finally {
+      checkingStage = false;
+    }
+  }
+
+  async function changeStage() {
+    if (!stageId || !stageAction || stageAction.disabled) return;
+    changingStage = true;
+    updateSubmit();
+    const draft = !revision.draft;
+    reviewFeedback.replaceChildren();
+    try {
+      const latest = await reviewRevision(api, repo, number);
+      if (
+        latest.state !== "open" ||
+        latest.head.sha !== revision.head.sha ||
+        latest.base.sha !== revision.base.sha
+      ) {
+        outdated = true;
+        reportReviewIssue(t("reviewOutdated"));
+        return;
+      }
+      if (
+        Boolean(latest.draft) !== draft &&
+        !(await changePullReviewStage(api, stageId, draft))
+      ) {
+        reportReviewIssue(t("reviewStageFailed"));
+        return;
+      }
+      revision.draft = draft;
+      pr.state = draft ? "draft" : "open";
+      outcome = newOutcome();
+      outcomeSlot.replaceChildren(...(outcome ? [outcome.el] : []));
+      drawStageAction();
+      const feedback = review.el.open ? reviewFeedback : status;
+      feedback.replaceChildren(
+        notice({
+          text: t(draft ? "reviewNowDraft" : "reviewNowReady"),
+          tone: "success",
+        }),
+      );
+    } catch {
+      reportReviewIssue(t("reviewStageFailed"));
+    } finally {
+      changingStage = false;
+      updateSubmit();
+    }
+  }
   const send = button({
     label: t("reviewSend"),
     variant: "primary",
@@ -571,7 +648,8 @@ function renderFiles(
       stack(
         reviewProgress,
         reviewDrafts,
-        outcome?.el,
+        stageSlot,
+        outcomeSlot,
         summary.el,
         templateFeedback,
         reviewFeedback,
@@ -608,6 +686,7 @@ function renderFiles(
       review.open();
       summary.show();
       void loadTemplates();
+      void loadStageAccess();
       if (!summary.disabled) summary.focus();
     },
   });
@@ -620,16 +699,24 @@ function renderFiles(
   }
 
   function updateSubmit() {
+    const busy = sending || changingStage;
     send.disabled =
-      sending ||
+      busy ||
       insertingTemplate ||
       insertingReference ||
       Boolean(lineEditor) ||
       outdated ||
       (outcome?.value !== "APPROVE" && !summary.value.trim());
-    summary.disabled = sending;
-    if (outcome) outcome.disabled = sending;
-    templateMenu.disabled = sending || insertingTemplate;
+    summary.disabled = busy;
+    if (outcome) outcome.disabled = busy;
+    if (stageAction)
+      stageAction.disabled =
+        busy ||
+        outdated ||
+        insertingTemplate ||
+        insertingReference ||
+        Boolean(lineEditor);
+    templateMenu.disabled = busy || insertingTemplate;
     draftCount.textContent = drafts.size
       ? t("reviewDrafts", { count: drafts.size })
       : "";

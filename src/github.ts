@@ -195,6 +195,70 @@ export async function pullReviewPage<T>(
   return { items, more: /rel="next"/.test(res.headers.link ?? "") };
 }
 
+export async function pullReviewStageAccess(
+  api: Api,
+  repo: string,
+  number: number,
+): Promise<string | null> {
+  const [owner, name] = repo.split("/");
+  const result = await github<{
+    data?: {
+      repository?: {
+        viewerPermission?: string;
+        pullRequest?: { id: string; viewerDidAuthor: boolean; state: string };
+      };
+    };
+  }>(api, "/graphql", {
+    method: "POST",
+    asPerson: true,
+    body: {
+      query: `query ReviewStageAccess($owner: String!, $name: String!, $number: Int!) {
+        repository(owner: $owner, name: $name) {
+          viewerPermission
+          pullRequest(number: $number) { id viewerDidAuthor state }
+        }
+      }`,
+      variables: { owner, name, number },
+    },
+  });
+  const repository = result.data?.data?.repository;
+  const pull = repository?.pullRequest;
+  if (result.status !== 200 || !pull?.id || pull.state !== "OPEN") return null;
+  const canUpdate =
+    pull.viewerDidAuthor ||
+    ["ADMIN", "MAINTAIN", "WRITE"].includes(repository?.viewerPermission ?? "");
+  return canUpdate ? pull.id : null;
+}
+
+export async function changePullReviewStage(
+  api: Api,
+  pullRequestId: string,
+  draft: boolean,
+) {
+  const operation = draft
+    ? "convertPullRequestToDraft"
+    : "markPullRequestReadyForReview";
+  const input = draft
+    ? "ConvertPullRequestToDraftInput"
+    : "MarkPullRequestReadyForReviewInput";
+  const result = await github<{
+    data?: Record<string, { pullRequest?: { isDraft: boolean } }>;
+  }>(api, "/graphql", {
+    method: "POST",
+    asPerson: true,
+    body: {
+      query: `mutation ReviewStage($input: ${input}!) {
+        ${operation}(input: $input) { pullRequest { isDraft } }
+      }`,
+      variables: { input: { pullRequestId } },
+    },
+  });
+  return (
+    result.status === 200 &&
+    result.data?.data?.[operation]?.pullRequest?.isDraft === draft
+  );
+}
+
 export async function submitPullReview(
   api: Api,
   repo: string,
