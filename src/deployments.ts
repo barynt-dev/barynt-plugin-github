@@ -1169,7 +1169,7 @@ function downloadButton(
   return button({
     label: t("downloadLog"),
     icon: "arrow-down",
-    variant: "secondary",
+    variant: "ghost",
     size: "sm",
     onClick: () => host.download({ name: logFileName(job), text: logText }),
   });
@@ -1252,7 +1252,6 @@ function jobHead(
   title.style.alignItems = "center";
   title.style.flexWrap = "wrap";
   const facts = [
-    t("jobLabel"),
     workflow,
     where,
     duration(job.startedAt, job.completedAt),
