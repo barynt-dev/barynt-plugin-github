@@ -22,6 +22,7 @@ import {
   stack,
   stepList,
   table,
+  tabs,
   text,
   textArea,
   toast,
@@ -580,8 +581,6 @@ export async function renderDeployment(
     );
   const runId = deploymentRunId(deployment.repo, deployment);
   const d = { ...deployment, runId };
-  const openWorkflow = (id: number, name: string) =>
-    void renderRun(api, el, { repo: d.repo, runId: id, name }, host, again);
   const workflowName =
     d.workflow ?? d.workflowFile ?? (runId ? `#${runId}` : "");
   const look = deploymentLook(d.state);
@@ -592,6 +591,7 @@ export async function renderDeployment(
   ]
     .filter(Boolean)
     .join(" · ");
+  let tabView: ReturnType<typeof tabs> | undefined;
   const details = keyValue({
     items: [
       {
@@ -609,7 +609,7 @@ export async function renderDeployment(
               value: runId
                 ? link({
                     text: workflowName,
-                    onClick: () => openWorkflow(runId, workflowName),
+                    onClick: () => tabView?.selectTab("workflow"),
                   })
                 : workflowName,
             },
@@ -635,73 +635,81 @@ export async function renderDeployment(
     ],
   });
 
-  backTo(host, onBack);
-  const body = stack(details);
-  body.style.gap = "0.875rem";
-  body.style.padding = "0.25rem 0";
-  el.replaceChildren(body);
+  const overview = stack(details);
+  overview.style.gap = "0.875rem";
 
   // The approval it waits for — asked as the person.
   if (d.state === "waiting" && d.runId) {
     const slot = stack(skeleton({ lines: 2 }));
-    body.append(slot);
+    overview.append(slot);
     void approvalBox(api, d, d.runId, host, again).then((node) => {
+      if (!slot.isConnected) return;
       slot.replaceChildren(node);
-      if (view.focus === "approve") slot.scrollIntoView({ block: "nearest" });
+      if (view.focus === "approve" && !slot.closest("[hidden]"))
+        slot.scrollIntoView({ block: "nearest" });
     });
   }
 
-  // The workflow's jobs — live from GitHub.
-  if (d.runId) {
-    const slot = stack(skeleton({ lines: 3 }));
-    body.append(slot);
-    void jobsBox(
+  const workflowSlot = stack();
+  const historySlot = stack();
+  const showWorkflow = (openFailed = false) => {
+    if (!runId) return;
+    const detail = stack();
+    workflowSlot.replaceChildren(detail);
+    void renderRun(
       api,
-      el,
-      d,
-      d.runId,
-      view.focus === "failed",
-      again,
-      slot,
+      detail,
+      { repo: d.repo, runId, name: workflowName },
       host,
+      onBack,
+      { openFailed },
     );
-  }
-
+  };
   const runs: DeploymentRun[] = [d, ...(d.history ?? [])];
-  body.append(
-    sectionHeader({
-      size: "sm",
-      title: t("deployHistory"),
-      icon: "clock",
-      count: runs.length,
-    }),
-    list({
-      items: runs.map((r, i) => {
-        const l = deploymentLook(r.state);
-        const active = i === 0 && r.state === "success";
-        const id = deploymentRunId(d.repo, r);
-        return {
-          title: version(r, commits),
-          icon: stateIcon(r.state),
-          meta: formatDateTime(Date.parse(r.at)),
-          ...(id
-            ? {
-                onClick: () =>
-                  openWorkflow(id, r.workflow ?? d.workflowFile ?? `#${id}`),
-              }
-            : r.logUrl
-              ? { href: r.logUrl }
-              : {}),
-          aside: [
-            badge({
-              text: active ? t("deployActive") : l.text,
-              tone: active ? "success" : l.tone,
-            }),
-          ],
-        };
+  const showHistory = () => {
+    backTo(host, onBack);
+    historySlot.replaceChildren(
+      list({
+        items: runs.map((r, i) => {
+          const l = deploymentLook(r.state);
+          const active = i === 0 && r.state === "success";
+          const id = deploymentRunId(d.repo, r);
+          return {
+            title: version(r, commits),
+            icon: stateIcon(r.state),
+            meta: formatDateTime(Date.parse(r.at)),
+            ...(id
+              ? {
+                  onClick: () => {
+                    const detail = stack();
+                    historySlot.replaceChildren(detail);
+                    void renderRun(
+                      api,
+                      detail,
+                      {
+                        repo: d.repo,
+                        runId: id,
+                        name: r.workflow ?? d.workflowFile ?? `#${id}`,
+                      },
+                      host,
+                      showHistory,
+                    );
+                  },
+                }
+              : r.logUrl
+                ? { href: r.logUrl }
+                : {}),
+            aside: [
+              badge({
+                text: active ? t("deployActive") : l.text,
+                tone: active ? "success" : l.tone,
+              }),
+            ],
+          };
+        }),
       }),
-    }),
-  );
+    );
+  };
 
   const actions: HTMLElement[] = [];
   if (runId && d.state === "failure")
@@ -734,26 +742,7 @@ export async function renderDeployment(
         },
       }),
     );
-  if (runId)
-    actions.push(
-      button({
-        label: t("workflowLogs"),
-        icon: "terminal",
-        variant: "secondary",
-        onClick: () =>
-          void renderWorkflowLogs(
-            api,
-            el,
-            d.repo,
-            runId,
-            workflowName,
-            `https://github.com/${d.repo}/actions/runs/${runId}`,
-            again,
-            host,
-          ),
-      }),
-    );
-  if (d.logUrl)
+  if (d.logUrl && !runId)
     actions.push(
       button({
         label: t("onGitHub"),
@@ -771,7 +760,43 @@ export async function renderDeployment(
         onClick: () => void window.open(url, "_blank", "noopener"),
       }),
     );
-  if (actions.length) body.append(footOf(actions));
+  if (actions.length) overview.append(footOf(actions));
+
+  backTo(host, onBack);
+  const hasHistory = runs.length > 1;
+  if (!runId && !hasHistory) {
+    el.replaceChildren(overview);
+    return;
+  }
+  const initialTab = runId && view.focus === "failed" ? "workflow" : "overview";
+  tabView = tabs({
+    label: d.environment,
+    value: initialTab,
+    tabs: [
+      { id: "overview", label: t("prOverview"), content: overview },
+      ...(runId
+        ? [{ id: "workflow", label: t("workflow"), content: workflowSlot }]
+        : []),
+      ...(hasHistory
+        ? [
+            {
+              id: "history",
+              label: `${t("deployHistory")} · ${runs.length}`,
+              content: historySlot,
+            },
+          ]
+        : []),
+    ],
+    onChange: (id) => {
+      workflowSlot.replaceChildren();
+      historySlot.replaceChildren();
+      backTo(host, onBack);
+      if (id === "workflow") showWorkflow();
+      if (id === "history") showHistory();
+    },
+  });
+  el.replaceChildren(tabView);
+  if (initialTab === "workflow") showWorkflow(true);
 }
 
 async function rerun(

@@ -658,22 +658,35 @@ describe("the GitHub plugin", () => {
     const settle = () => new Promise((r) => setTimeout(r, 0));
     try {
       await settle();
-      expect(inModal.querySelectorAll(".bui-list-item")).toHaveLength(2);
+      const tab = (id: string) =>
+        inModal.querySelector<HTMLButtonElement>(
+          `[role="tab"][data-tab="${id}"]`,
+        );
+      const selected = () =>
+        inModal
+          .querySelector('[role="tab"][aria-selected="true"]')
+          ?.getAttribute("data-tab");
+      expect(selected()).toBe("overview");
+      expect(tab("history")?.textContent).toBe("History · 2");
+      expect(inModal.querySelectorAll(".bui-list-item")).toHaveLength(0);
       const workflow =
         inModal.querySelector<HTMLButtonElement>("button.bui-link");
       expect(workflow?.textContent).toBe("Deploy");
       expect(
         [...inModal.querySelectorAll(".bui-button")].map((b) => b.textContent),
-      ).toEqual(["Deploy again", "Entire run log", "On GitHub", "Open app"]);
+      ).toEqual(["Deploy again", "Open app"]);
 
       workflow?.click();
       await settle();
+      expect(selected()).toBe("workflow");
       expect(inModal.textContent).toContain("Deploy run 70");
+      expect(inModal.textContent).toContain("Entire run log");
       expect(modalHost.openedModals).toHaveLength(0);
-      expect(modalHost.back).toBeFunction();
-      modalHost.back?.();
-      await settle();
+      expect(modalHost.back).toBeNull();
 
+      tab("history")?.click();
+      expect(selected()).toBe("history");
+      expect(inModal.querySelectorAll(".bui-list-item")).toHaveLength(2);
       const previous = [
         ...inModal.querySelectorAll<HTMLButtonElement>("button.bui-list-title"),
       ].find((item) => item.textContent === "bbb2222");
@@ -681,8 +694,12 @@ describe("the GitHub plugin", () => {
       previous?.click();
       await settle();
       expect(inModal.textContent).toContain("Deploy run 60");
+      expect(selected()).toBe("history");
+      expect(modalHost.back).toBeFunction();
       modalHost.back?.();
-      await settle();
+      expect(inModal.querySelectorAll(".bui-list-item")).toHaveLength(2);
+      tab("overview")?.click();
+      expect(selected()).toBe("overview");
       expect(inModal.querySelector("button.bui-link")?.textContent).toBe(
         "Deploy",
       );

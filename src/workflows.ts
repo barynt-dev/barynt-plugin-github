@@ -324,6 +324,7 @@ export async function renderRun(
   view: RunWindow,
   host: WindowHost,
   onBack?: () => void,
+  { openFailed = false }: { openFailed?: boolean } = {},
 ): Promise<void> {
   const pending = skeleton({ lines: 4 });
   backTo(host, onBack);
@@ -336,7 +337,9 @@ export async function renderRun(
     );
     return;
   }
-  const again = () => void renderRun(api, el, view, host, onBack);
+  const again = () => {
+    if (el.isConnected) void renderRun(api, el, view, host, onBack);
+  };
   const step = runStep(run);
   const look = runLook(run);
   const title = row(
@@ -450,7 +453,7 @@ export async function renderRun(
   body.style.gap = "0.875rem";
   body.style.padding = "0.25rem 0";
   el.replaceChildren(body);
-  void jobsBox(api, el, asRun, run.id, false, again, jobs, host);
+  void jobsBox(api, el, asRun, run.id, openFailed, again, jobs, host);
 }
 
 // ─── Starting a workflow ─────────────────────────────────────────────────────
