@@ -127,6 +127,19 @@ export function nextText(next: NextStep): string {
   return t(`next_${next.kind}`);
 }
 
+function openPullRequestWindow(
+  pr: PullRequest,
+  tab: PullRequestTab,
+  openModal: (options: ModalOptions) => void,
+): void {
+  openModal({
+    view: "pull-request",
+    title: `#${pr.number} ${withoutIssueKey(pr.title)}`.slice(0, 120),
+    size: "lg",
+    data: { repo: pr.repo, number: pr.number, tab },
+  });
+}
+
 /**
  * A pull request as a card: its number and title, then — while it's open —
  * its way to the merge as stations and the next thing to do, with a link
@@ -143,14 +156,8 @@ function pullRequestCard(
   const look = prLook(pr);
   const title = `${withRepo ? pr.repo : ""}#${pr.number} ${withoutIssueKey(pr.title)}`;
   const progress = open ? prProgress(pr, steps) : null;
-  // The pull request's own window: overview, workflows, reviews, commits.
   const openWindow = (tab: PullRequestTab) =>
-    openModal({
-      view: "pull-request",
-      title: `#${pr.number} ${withoutIssueKey(pr.title)}`.slice(0, 120),
-      size: "lg",
-      data: { repo: pr.repo, number: pr.number, tab },
-    });
+    openPullRequestWindow(pr, tab, openModal);
   const where = (next: NextStep) =>
     pr.url && next.kind === "checksFailed" ? `${pr.url}/checks` : pr.url;
   return card({
@@ -537,14 +544,14 @@ export async function renderDevelopment(
   const withRepo = new Set(dev.pullRequests.map((p) => p.pr.repo)).size > 1;
   const prCard = ({ pr, steps }: (typeof dev.pullRequests)[number]) =>
     pullRequestCard(pr, steps, withRepo, openModal);
-  // Merged or closed: a small card — number, title, how it ended and a
-  // way to GitHub; no way ahead, no details.
+  // Keep finished pull requests compact and open the same detail window.
   const doneList = (prs: typeof dev.pullRequests): HTMLElement[] =>
     prs.map(({ pr }) => {
       const look = prLook(pr);
       return card({
         title: `${withRepo ? pr.repo : ""}#${pr.number} ${withoutIssueKey(pr.title)}`,
         compact: true,
+        onClick: () => openPullRequestWindow(pr, "overview", openModal),
         actions: [
           badge({ text: look.text, tone: look.tone }),
           ...(pr.url
@@ -568,10 +575,7 @@ export async function renderDevelopment(
   const shownDone = shown.filter((p) => !isActive(p));
   const prParts = [
     ...shown.filter(isActive).map(prCard),
-    ...doneList(shownDone).map((el) => {
-      el.style.opacity = "0.6";
-      return el;
-    }),
+    ...doneList(shownDone),
   ];
   const morePrs = dev.pullRequests.length - shown.length;
   if (morePrs > 0)
@@ -584,7 +588,6 @@ export async function renderDevelopment(
         {
           title: t("finishedPullRequests"),
           items: doneList(donePrs.filter((p) => !shown.includes(p))),
-          dim: true,
         },
       ]),
     );

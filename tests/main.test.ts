@@ -80,7 +80,7 @@ describe("the GitHub plugin", () => {
       deletions: 34,
       at: "2026-11-19T10:00:00Z",
     };
-    const frame = (net: () => unknown, modal?: unknown) => {
+    const frame = (net: () => unknown, modal?: unknown, pullRequest = pr) => {
       const root = document.createElement("div");
       return {
         root,
@@ -93,7 +93,9 @@ describe("the GitHub plugin", () => {
           },
           handlers: {
             "issueData.list": () => ({
-              "i-1": [{ key: "pr", value: pr, updatedAt: pr.at }],
+              "i-1": [
+                { key: "pr", value: pullRequest, updatedAt: pullRequest.at },
+              ],
             }),
             "net.fetch": net as never,
           },
@@ -124,6 +126,29 @@ describe("the GitHub plugin", () => {
       size: "lg",
       data: { repo: "acme/web", number: 42, tab: "overview" },
     });
+
+    for (const state of ["closed", "merged"]) {
+      const finished = frame(reviewsOk, undefined, { ...pr, state });
+      const { unload } = await loadPlugin(GitHub, finished.host);
+      await settle();
+      const card = finished.root.querySelector<HTMLElement>(
+        ".bui-card[data-clickable]",
+      );
+      expect(card?.textContent).toContain("#42 Keep the cookie");
+      card?.click();
+      const modal = finished.host.openedModals[0];
+      expect(modal).toMatchObject({
+        view: "pull-request",
+        data: { repo: "acme/web", number: 42, tab: "overview" },
+      });
+      await unload();
+
+      const details = frame(reviewsOk, modal, { ...pr, state });
+      const loaded = await loadPlugin(GitHub, details.host);
+      await settle();
+      expect(details.root.querySelectorAll('[role="tab"]')).toHaveLength(4);
+      await loaded.unload();
+    }
 
     // Its Reviews tab, with the person's token.
     const window = frame(reviewsOk, {
