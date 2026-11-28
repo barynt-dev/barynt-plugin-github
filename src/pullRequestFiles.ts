@@ -318,6 +318,7 @@ function renderFiles(
   ];
   const sortChoices = [
     { value: "path", label: t("reviewSortPath") },
+    { value: "files", label: t("reviewSortFilesOnly") },
     { value: "changes", label: t("reviewSortChanges") },
     { value: "status", label: t("reviewSortStatus") },
     { value: "type", label: t("reviewSortType") },
@@ -515,6 +516,12 @@ function renderFiles(
               fileExtension(b.filename),
             ) || a.filename.localeCompare(b.filename)
           );
+        if (sort === "files")
+          return (
+            filePath(a.filename).name.localeCompare(
+              filePath(b.filename).name,
+            ) || a.filename.localeCompare(b.filename)
+          );
         return comparePaths(a.filename, b.filename);
       });
   }
@@ -620,6 +627,15 @@ function renderFiles(
 
   function drawList() {
     const matches = visibleFiles();
+    const names = new Set<string>();
+    const duplicateNames = new Set<string>();
+    if (sort === "files") {
+      for (const { filename } of matches) {
+        const { name } = filePath(filename);
+        if (names.has(name)) duplicateNames.add(name);
+        names.add(name);
+      }
+    }
     const renderFile = (file: PullRequestFile) => {
       const item = document.createElement("button");
       item.type = "button";
@@ -633,7 +649,11 @@ function renderFiles(
       const label = document.createElement("span");
       label.className = "gh-review-path";
       label.append(text({ text: name, inline: true, weight: "medium" }));
-      if (folder && sort !== "path")
+      if (
+        folder &&
+        sort !== "path" &&
+        (sort !== "files" || duplicateNames.has(name))
+      )
         label.append(
           text({
             text: folder,

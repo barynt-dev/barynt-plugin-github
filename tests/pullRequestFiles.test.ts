@@ -303,7 +303,7 @@ it("filters file statuses and sorts by number of changes", async () => {
     'button[aria-label="Sort files"]',
   );
   sort?.click();
-  root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[1]?.click();
+  byMenuText(root, "Most changes")?.click();
   expect(sort?.textContent).toBe("By size");
   expect(root.querySelector(".gh-review-file")?.getAttribute("title")).toBe(
     "src/change.ts",
@@ -365,6 +365,30 @@ it("groups files by directory and moves between them without opening every folde
       ?.getAttribute("title"),
   ).toBe("docs/guides/setup.md");
   expect(root.querySelector(".gh-review-file-nav")?.textContent).toBe("1 / 3");
+});
+
+it("can switch the file tree to a flat list without changing the selected file", async () => {
+  const { root } = view(true);
+  await settle();
+  const sort = root.querySelector<HTMLButtonElement>(
+    'button[aria-label="Sort files"]',
+  );
+  sort?.click();
+  byMenuText(root, "Files only")?.click();
+  expect(root.querySelector(".gh-review-list details")).toBeNull();
+  expect(
+    [...root.querySelectorAll(".gh-review-file")].map((file) =>
+      file.getAttribute("title"),
+    ),
+  ).toEqual(["asset.png", "src/change.ts", "docs/guides/setup.md"]);
+  expect(
+    root
+      .querySelector('.gh-review-file[aria-pressed="true"]')
+      ?.getAttribute("title"),
+  ).toBe("src/change.ts");
+  sort?.click();
+  byMenuText(root, "By path")?.click();
+  expect(root.querySelector(".gh-review-list details")).not.toBeNull();
 });
 
 it("restores personal progress for the current revision and filters viewed files", async () => {
