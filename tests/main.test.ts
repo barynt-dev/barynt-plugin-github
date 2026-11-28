@@ -292,7 +292,7 @@ describe("the GitHub plugin", () => {
       press("button.bui-list-title");
       await settle();
       expect(root.textContent).toContain("Entire run log");
-      expect(host.modalSizeOverride).toBe("full");
+      expect(host.modalSizeOverride).toBeNull();
       expect(root.textContent).toContain(`Started ${start} · Duration 37s`);
       expect(host.back).toBeFunction();
 
@@ -447,6 +447,7 @@ describe("the GitHub plugin", () => {
       host.back?.();
       await settle();
       expect(root.querySelectorAll(".bui-logstep")).toHaveLength(0);
+      expect(host.modalSizeOverride).toBeNull();
       press("Build job");
       await settle();
       expect(runLink()?.textContent).toBe("#12");
