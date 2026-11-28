@@ -160,7 +160,7 @@ describe("the row", () => {
     expect(merged?.parts).toContainEqual({
       type: "text",
       text: "Merged",
-      tone: "primary",
+      tone: "purple",
       size: "xs",
       strong: true,
     });

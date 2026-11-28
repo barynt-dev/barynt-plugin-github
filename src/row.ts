@@ -30,7 +30,7 @@ export function prLook(pr: PullRequest): {
   icon: BadgeIcon;
 } {
   if (pr.state === "merged")
-    return { text: t("merged"), tone: "primary", icon: "git-merge" };
+    return { text: t("merged"), tone: "purple", icon: "git-merge" };
   if (pr.state === "closed")
     return { text: t("closed"), tone: "danger", icon: "circle-x" };
   if (pr.state === "draft")
