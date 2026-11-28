@@ -36,7 +36,7 @@ const pr: PullRequest = {
 };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function view() {
+function view(withRename = false) {
   let head = "head-before";
   let submitted = 0;
   const writes: unknown[] = [];
@@ -58,16 +58,18 @@ function view() {
           data = { merge_base_commit: { sha: "merge-base" } };
         } else if (url.pathname.includes("/contents/")) {
           const before = url.searchParams.get("ref") === "merge-base";
-          const content = url.pathname.endsWith("asset.png")
-            ? "\0"
-            : [
-                ...Array.from({ length: 9 }, (_, i) => `prefix ${i + 1}`),
-                before ? "old" : "new",
-                "context",
-                ...Array.from({ length: 13 }, (_, i) => `middle ${i + 1}`),
-                ...(before ? ["gone"] : []),
-                "context outside the patch",
-              ].join("\n") + "\n";
+          const content = url.pathname.endsWith("setup.md")
+            ? "Setup guide\n"
+            : url.pathname.endsWith("asset.png")
+              ? "\0"
+              : [
+                  ...Array.from({ length: 9 }, (_, i) => `prefix ${i + 1}`),
+                  before ? "old" : "new",
+                  "context",
+                  ...Array.from({ length: 13 }, (_, i) => `middle ${i + 1}`),
+                  ...(before ? ["gone"] : []),
+                  "context outside the patch",
+                ].join("\n") + "\n";
           data = {
             type: "file",
             size: content.length,
@@ -89,6 +91,17 @@ function view() {
               deletions: 2,
               patch,
             },
+            ...(withRename
+              ? [
+                  {
+                    filename: "docs/guides/setup.md",
+                    previous_filename: "docs/notes/setup.md",
+                    status: "renamed",
+                    additions: 0,
+                    deletions: 0,
+                  },
+                ]
+              : []),
           ];
         } else if (url.pathname.endsWith("/comments")) {
           data = [
@@ -106,7 +119,7 @@ function view() {
           data = {
             head: { sha: head },
             base: { sha: "base" },
-            changed_files: 2,
+            changed_files: withRename ? 3 : 2,
             state: "open",
           };
         }
@@ -278,6 +291,28 @@ it("filters file statuses and sorts by number of changes", async () => {
   expect(root.querySelectorAll(".gh-review-file")).toHaveLength(1);
   expect(root.querySelector(".gh-review-file")?.getAttribute("title")).toBe(
     "asset.png",
+  );
+});
+
+it("shows both paths for a rename in the compact and split views", async () => {
+  const { root, byText } = view(true);
+  await settle();
+  root
+    .querySelector<HTMLButtonElement>('.gh-review-file[data-status="renamed"]')
+    ?.click();
+  expect(root.querySelector(".gh-review-rename-paths")?.textContent).toBe(
+    "Beforedocs/notes/setup.mdAfterdocs/guides/setup.md",
+  );
+  expect(root.textContent).toContain("The contents are unchanged.");
+  byText("Split")?.click();
+  await settle();
+  const headers = root.querySelectorAll(".bui-code-diff-versions th");
+  expect([...headers].map((th) => th.textContent)).toEqual([
+    "Beforedocs/notes/setup.md",
+    "Afterdocs/guides/setup.md",
+  ]);
+  expect(root.querySelector(".bui-code-diff")?.textContent).toContain(
+    "Setup guide",
   );
 });
 

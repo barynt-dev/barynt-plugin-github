@@ -121,6 +121,16 @@
 .gh-review-identity .bui-text {
   overflow-wrap: anywhere;
 }
+.gh-review-rename-paths {
+  padding: var(--barynt-space-3);
+  border: 1px solid var(--barynt-color-border);
+  border-radius: var(--barynt-radius-md);
+  background: var(--barynt-color-surface-sunken);
+}
+.gh-review-rename-paths dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .gh-review .gh-review-identity {
   gap: var(--barynt-space-1);
 }

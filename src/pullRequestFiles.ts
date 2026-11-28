@@ -9,6 +9,7 @@ import {
   diffStat,
   heading,
   icon,
+  keyValue,
   link,
   menuButton,
   notice,
@@ -611,6 +612,9 @@ function renderFiles(
       },
     });
     const patch = file.patch ? parseUnifiedDiff(file.patch) : [];
+    const previousPath = file.previous_filename;
+    const pathOnly =
+      file.status === "renamed" && !file.additions && !file.deletions;
     const { name, folder } = filePath(file.filename);
     const state = fileStatus[file.status as keyof typeof fileStatus];
     const title = row(
@@ -620,13 +624,9 @@ function renderFiles(
     title.title = file.filename;
     const identity = stack(
       title,
-      file.previous_filename
-        ? text({
-            text: t("reviewPreviousPath", { path: file.previous_filename }),
-            tone: "subtle",
-            size: "xs",
-          })
-        : folder && text({ text: folder, tone: "subtle", size: "xs" }),
+      !previousPath &&
+        folder &&
+        text({ text: folder, tone: "subtle", size: "xs" }),
     );
     identity.classList.add("gh-review-identity");
     const tools = row(
@@ -694,7 +694,14 @@ function renderFiles(
             label: file.filename,
             hunks,
             split,
-            sides: { old: t("reviewBefore"), new: t("reviewAfter") },
+            sides: {
+              old: t("reviewBefore"),
+              new: t("reviewAfter"),
+              ...(previousPath && {
+                oldDetail: previousPath,
+                newDetail: file.filename,
+              }),
+            },
             query: filter.value,
             lineAction: mayReview
               ? (line, side) => {
@@ -804,11 +811,7 @@ function renderFiles(
             },
           })
         : notice({
-            text: t(
-              file.status === "renamed" && !file.additions && !file.deletions
-                ? "reviewOnlyRenamed"
-                : "reviewNoPatch",
-            ),
+            text: t(pathOnly ? "reviewOnlyRenamed" : "reviewNoPatch"),
             tone: "info",
             action: external(),
           });
@@ -848,7 +851,33 @@ function renderFiles(
             n + Number(line.kind === "added" || line.kind === "removed"),
           0,
         );
+      const paths =
+        previousPath &&
+        (!split || !hunks.length) &&
+        keyValue({
+          items: [
+            {
+              label: t("reviewBefore"),
+              value: text({ text: previousPath, mono: true, inline: true }),
+            },
+            {
+              label: t("reviewAfter"),
+              value: text({ text: file.filename, mono: true, inline: true }),
+            },
+          ],
+        });
+      if (paths) paths.classList.add("gh-review-rename-paths");
       body.replaceChildren(
+        ...(paths ? [paths] : []),
+        ...(pathOnly && (hunks.length || sourceNotice)
+          ? [
+              text({
+                text: t("reviewContentUnchanged"),
+                tone: "subtle",
+                size: "sm",
+              }),
+            ]
+          : []),
         editor,
         ...(sourceNotice
           ? [notice({ text: sourceNotice, tone: "info", action: external() })]
