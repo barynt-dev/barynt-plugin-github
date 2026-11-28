@@ -134,6 +134,7 @@ describe("the GitHub plugin", () => {
     expect(panel.host.openedModals[0]).toMatchObject({
       view: "pull-request",
       size: "lg",
+      height: "full",
       data: { repo: "acme/web", number: 42, tab: "overview" },
     });
 

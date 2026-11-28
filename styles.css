@@ -1,7 +1,6 @@
 /* The GitHub plugin's frames, using Barynt's design tokens. */
 .gh-review {
-  /* The iframe sizes itself to its contents, so use a content height here. */
-  --gh-review-pane-height: 25rem;
+  --gh-review-pane-height: max(25rem, 62dvh);
 }
 .gh-review .gh-review-header {
   flex-wrap: nowrap;
@@ -178,7 +177,7 @@
 }
 @media (max-width: 44rem) {
   .gh-review {
-    --gh-review-pane-height: 17rem;
+    --gh-review-pane-height: max(17rem, 52dvh);
   }
   .gh-review .gh-review-list {
     max-height: 8rem;
