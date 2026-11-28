@@ -1271,11 +1271,10 @@ function jobHead(
   return head;
 }
 
-/** The optional view of a job's log grouped by step. */
+/** Shows each step’s log in its own scrollable area. */
 function jobLogView(log: string, job: Job, label: string): HTMLElement {
   return logView({
     sections: stepSections(log, job.steps),
-    fold: true,
     tools: true,
     maxHeight: 420,
     label,
@@ -1292,7 +1291,7 @@ function wholeLogView(log: string, label: string): HTMLElement {
   });
 }
 
-/** Shows the complete log for a finished job and polls steps while it runs. */
+/** Shows the log by step for a finished job and polls steps while it runs. */
 export async function renderLog(
   api: Api,
   el: HTMLElement,
@@ -1320,34 +1319,36 @@ export async function renderLog(
       logMenu(api, d.repo, job, logText, host),
     ];
     if (logText && job.steps.length) {
-      const byStep = button({
-        label: t("logByStep"),
+      const fullLog = button({
+        label: t("fullLog"),
         variant: "secondary",
         size: "sm",
         onClick: () => {
-          const stepBody = stack(
+          const fullBody = stack(
             jobHead(job, where, d.workflow ?? null, [
               downloadButton(job, logText, host),
               logMenu(api, d.repo, job, logText, host),
             ]),
-            jobLogView(logText, job, job.name),
+            wholeLogView(logText, job.name),
           );
-          stepBody.style.gap = body.style.gap;
-          stepBody.style.padding = body.style.padding;
-          el.replaceChildren(stepBody);
+          fullBody.style.gap = body.style.gap;
+          fullBody.style.padding = body.style.padding;
+          el.replaceChildren(fullBody);
           backTo(host, () => {
             el.replaceChildren(body);
             backTo(host, back);
-            byStep.focus();
+            fullLog.focus();
           });
         },
       });
-      actions.unshift(byStep);
+      actions.unshift(fullLog);
     }
     headSlot.replaceChildren(jobHead(job, where, d.workflow ?? null, actions));
     logSlot.replaceChildren(
       "text" in log
-        ? wholeLogView(log.text, job.name)
+        ? job.steps.length
+          ? jobLogView(log.text, job, job.name)
+          : wholeLogView(log.text, job.name)
         : logMissing(log.missing),
     );
   } else {

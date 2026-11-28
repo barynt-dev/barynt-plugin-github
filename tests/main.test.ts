@@ -162,7 +162,7 @@ describe("the GitHub plugin", () => {
     expect(noToken.root.textContent).toContain("or keep your own token");
   });
 
-  it("opens a workflow job's scrollable full log by default", async () => {
+  it("shows complete scrollable logs inside each workflow job step", async () => {
     const root = document.createElement("div");
     document.body.append(root);
     const log = "##[group]Checking out\nBuild finished\n##[endgroup]";
@@ -187,7 +187,13 @@ describe("the GitHub plugin", () => {
                           name: "Build job",
                           status: "completed",
                           conclusion: "success",
-                          steps: [{ name: "Checkout", number: 1 }],
+                          steps: [
+                            {
+                              name: "Checkout",
+                              number: 1,
+                              started_at: "2026-11-28T10:00:00Z",
+                            },
+                          ],
                         },
                         {
                           id: 8,
@@ -249,23 +255,28 @@ describe("the GitHub plugin", () => {
       ).toBe("success");
       press("Build job");
       await settle();
-      const full = root.querySelector<HTMLElement>('[role="log"]');
-      expect(full?.style.maxHeight).toBe("420px");
-      expect(full?.textContent).toContain("Checking out");
-      expect(full?.textContent).toContain("Build finished");
-      expect(full?.querySelector("details")).toBeNull();
-      expect(root.querySelector(".bui-logstep")).toBeNull();
-      const callsBeforeStepView = host.calls.length;
+      const step = root.querySelector(".bui-logstep");
+      expect(step?.textContent).toContain("Checkout");
+      expect(step?.hasAttribute("open")).toBe(false);
+      step?.querySelector<HTMLElement>("summary")?.click();
+      await settle();
+      const stepLog = step?.querySelector<HTMLElement>('[role="log"]');
+      expect(stepLog?.style.maxHeight).toBe("420px");
+      expect(stepLog?.textContent).toContain("Checking out");
+      expect(stepLog?.textContent).toContain("Build finished");
+      expect(stepLog?.querySelector("details")).toBeNull();
+      const callsBeforeFullLog = host.calls.length;
 
-      press("Log by step");
+      press("Full log");
       expect(host.openedModals).toHaveLength(0);
-      expect(root.querySelector(".bui-logstep")?.textContent).toContain(
-        "Checkout",
+      expect(root.querySelector(".bui-logstep")).toBeNull();
+      expect(root.querySelector('[role="log"]')?.textContent).toContain(
+        "Build finished",
       );
-      expect(host.calls).toHaveLength(callsBeforeStepView);
+      expect(host.calls).toHaveLength(callsBeforeFullLog);
       expect(host.back).toBeFunction();
       host.back?.();
-      expect(root.querySelector('[role="log"]')).toBe(full);
+      expect(root.querySelector(".bui-logstep")).toBe(step);
       expect(host.back).toBeFunction();
       host.back?.();
       await settle();
