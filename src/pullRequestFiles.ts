@@ -17,6 +17,7 @@ import {
   notice,
   parseUnifiedDiff,
   pathChange,
+  popover,
   progressBar,
   row,
   skeleton,
@@ -159,7 +160,7 @@ function renderFiles(
   let page = 1;
   let more = first.more;
   let sending = false;
-  let editing = false;
+  let lineEditor: ReturnType<typeof popover> | undefined;
   let loadingMore = false;
   let outdated = false;
   const mayReview = revision.state === "open";
@@ -250,7 +251,7 @@ function renderFiles(
       searchTimer = setTimeout(() => {
         searchTimer = undefined;
         if (!list.isConnected) return;
-        if (!editing) drawFile();
+        if (!lineEditor) drawFile();
         void loadPages(true);
       }, 160);
     },
@@ -279,7 +280,7 @@ function renderFiles(
   layoutMenu.classList.add("gh-review-layout-menu");
 
   function selectDiffLayout(next: boolean) {
-    if (editing || split === next) return;
+    if (lineEditor || split === next) return;
     split = next;
     sourceJump = undefined;
     layoutMenu.setText(t(split ? "reviewSplit" : "reviewDiffCompact"));
@@ -294,14 +295,14 @@ function renderFiles(
     if (searchTimer) {
       clearTimeout(searchTimer);
       searchTimer = undefined;
-      if (!editing) drawFile();
+      if (!lineEditor) drawFile();
       void loadPages(true);
     }
     if (split && !viewer && selected) {
       sourceJump = direction;
       return;
     }
-    if (!viewer?.querySelector(".bui-code-diff-match") && !editing) {
+    if (!viewer?.querySelector(".bui-code-diff-match") && !lineEditor) {
       const files = visibleFiles();
       const matching = files.filter((file) =>
         file.patch?.toLowerCase().includes(query),
@@ -427,7 +428,7 @@ function renderFiles(
   function updateSubmit() {
     send.disabled =
       sending ||
-      editing ||
+      Boolean(lineEditor) ||
       outdated ||
       (reviewEvent !== "APPROVE" && !summary.value.trim());
     summary.disabled = sending;
@@ -543,7 +544,7 @@ function renderFiles(
   }
 
   function chooseFile(file: PullRequestFile, reveal = false) {
-    if (editing && selected !== file) return;
+    if (lineEditor && selected !== file) return;
     if (selected !== file) {
       selected = file;
       sourceJump = undefined;
@@ -697,7 +698,7 @@ function renderFiles(
         );
       }
       item.onclick = () => {
-        if (editing && selected !== file) return;
+        if (lineEditor && selected !== file) return;
         chooseFile(file);
         if (document.defaultView?.matchMedia("(max-width: 44rem)").matches) {
           setFileBrowser(false);
@@ -909,7 +910,7 @@ function renderFiles(
   ) {
     if (!selected) return;
     const file = selected;
-    editing = false;
+    lineEditor?.close();
     updateSubmit();
     const patch = file.patch ? parseUnifiedDiff(file.patch) : [];
     const previousPath = file.previous_filename;
@@ -996,7 +997,6 @@ function renderFiles(
           }
         }
       }
-      const editor = stack();
       const diff = hunks.length
         ? codeDiff({
             label: file.filename,
@@ -1032,49 +1032,61 @@ function renderFiles(
                       if (sending || outdated) return;
                       const key = keyFor(file.filename, number, address.side);
                       const previous = drafts.get(key);
-                      editing = true;
-                      updateSubmit();
+                      const alreadyOpen =
+                        action.getAttribute("aria-expanded") === "true";
+                      lineEditor?.close();
+                      if (alreadyOpen) return;
                       const field = textArea({
                         label,
                         value: previous?.body ?? "",
                         rows: 3,
+                        onInput: () => {
+                          save.disabled = !field.value.trim();
+                        },
                       });
-                      editor.replaceChildren(
-                        field.el,
-                        row(
-                          button({
-                            label: t("reviewSaveDraft"),
-                            size: "sm",
-                            onClick: () => {
-                              if (sending || outdated || !field.value.trim())
-                                return;
-                              drafts.set(key, {
-                                path: file.filename,
-                                line: number,
-                                side: address.side,
-                                body: field.value.trim(),
-                              });
-                              updateSubmit();
-                              drawFile({ scroll: diff.scrollTop, focus: true });
-                            },
-                          }),
-                          button({
-                            label: t("reviewCancel"),
-                            size: "sm",
-                            variant: "ghost",
-                            onClick: () => {
-                              editor.replaceChildren();
-                              editing = false;
-                              updateSubmit();
-                              action.focus();
-                            },
-                          }),
-                        ),
+                      const save = button({
+                        label: t("reviewSaveDraft"),
+                        size: "sm",
+                        variant: "primary",
+                        onClick: () => {
+                          if (sending || outdated || !field.value.trim())
+                            return;
+                          drafts.set(key, {
+                            path: file.filename,
+                            line: number,
+                            side: address.side,
+                            body: field.value.trim(),
+                          });
+                          drawFile({ scroll: diff.scrollTop, focus: true });
+                        },
+                      });
+                      save.disabled = !field.value.trim();
+                      const actions = row(
+                        button({
+                          label: t("reviewCancel"),
+                          size: "sm",
+                          variant: "ghost",
+                          onClick: () => lineEditor?.close(true),
+                        }),
+                        save,
                       );
+                      actions.classList.add("gh-review-line-editor-actions");
+                      lineEditor = popover({
+                        anchor: action,
+                        label,
+                        content: [stack(field.el, actions)],
+                        onClose: () => {
+                          lineEditor = undefined;
+                          updateSubmit();
+                        },
+                      });
+                      updateSubmit();
                       field.focus();
                     },
                   });
                   action.classList.add("gh-review-line-action");
+                  action.setAttribute("aria-haspopup", "dialog");
+                  action.setAttribute("aria-expanded", "false");
                   return action;
                 }
               : undefined,
@@ -1177,7 +1189,6 @@ function renderFiles(
         ...(pathOnly && !pathSummary && (hunks.length || sourceNotice)
           ? [unchanged()]
           : []),
-        editor,
         ...(sourceNotice
           ? [notice({ text: sourceNotice, tone: "info", action: external() })]
           : !complete &&
@@ -1229,7 +1240,7 @@ function renderFiles(
         next = response.more;
       }
       for (const [key, group] of received) comments.set(key, group);
-      if (!editing && !detail.contains(document.activeElement))
+      if (!lineEditor && !detail.contains(document.activeElement))
         drawFile({ scroll: viewer?.scrollTop });
       commentStatus.replaceChildren(
         ...(next

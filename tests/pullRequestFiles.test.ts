@@ -213,13 +213,17 @@ it("shows split diffs, filters files and sends inline drafts with a personal rev
     )
     ?.click();
   const draft = root.querySelector<HTMLTextAreaElement>(
-    ".gh-review-detail textarea",
+    ".bui-popover textarea",
   );
   expect(draft).not.toBeNull();
-  if (draft) draft.value = "Could this use a clearer name?";
+  if (draft) {
+    draft.value = "Could this use a clearer name?";
+    draft.dispatchEvent(new win.Event("input") as unknown as Event);
+  }
   byText("Save draft comment")?.click();
   await settle();
   expect(root.textContent).toContain("1 draft line comment");
+  expect(root.querySelector(".bui-popover")).toBeNull();
 
   const search = root.querySelector<HTMLInputElement>('input[type="search"]');
   if (search) {
