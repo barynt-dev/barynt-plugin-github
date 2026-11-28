@@ -292,12 +292,14 @@ describe("the GitHub plugin", () => {
       press("button.bui-list-title");
       await settle();
       expect(root.textContent).toContain("Entire run log");
+      expect(host.modalSizeOverride).toBe("full");
       expect(root.textContent).toContain(`Started ${start} · Duration 37s`);
       expect(host.back).toBeFunction();
 
       press('[role="tab"][data-tab="workflows"]');
       expect(root.textContent).not.toContain("Entire run log");
       expect(host.back).toBeNull();
+      expect(host.modalSizeOverride).toBeNull();
       press("button.bui-list-title");
 
       press('[role="tab"][data-tab="overview"]');
@@ -309,6 +311,7 @@ describe("the GitHub plugin", () => {
       );
       expect(root.textContent).not.toContain("Entire run log");
       expect(host.back).toBeNull();
+      expect(host.modalSizeOverride).toBeNull();
     } finally {
       await unload();
       root.remove();
@@ -423,6 +426,7 @@ describe("the GitHub plugin", () => {
       ).toBe(false);
       press("Entire run log");
       await settle();
+      expect(host.modalSizeOverride).toBe("full");
       const runLogs = root.querySelectorAll("details.bui-logstep[open]");
       expect(runLogs).toHaveLength(3);
       expect(runLogs[0].querySelector('[role="log"]')?.textContent).toContain(
@@ -446,6 +450,7 @@ describe("the GitHub plugin", () => {
       press("Build job");
       await settle();
       expect(runLink()?.textContent).toBe("#12");
+      expect(host.modalSizeOverride).toBe("full");
       const workflowFile = root.querySelector('a[href$="/build.yml"]');
       expect(workflowFile?.textContent).toBe("build.yml");
       expect(workflowFile?.getAttribute("href")).toBe(

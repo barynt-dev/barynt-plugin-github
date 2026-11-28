@@ -1,4 +1,9 @@
-import type { DownloadFile, ModalOptions, Plugin } from "@barynt/plugin-sdk";
+import type {
+  DownloadFile,
+  ModalOptions,
+  ModalSize,
+  Plugin,
+} from "@barynt/plugin-sdk";
 import {
   badge,
   button,
@@ -432,10 +437,16 @@ export interface WindowHost {
   download(file: DownloadFile): void;
   /** The back arrow in the window's head — `null`: none. */
   setBack(onBack: (() => void) | null): void;
+  setSize(size: ModalSize | null): void;
 }
 
 /** Shows the window's back arrow for `onBack` — taken away once used. */
-export function backTo(host: WindowHost, onBack: (() => void) | undefined) {
+export function backTo(
+  host: WindowHost,
+  onBack: (() => void) | undefined,
+  size: ModalSize | null = null,
+) {
+  host.setSize(size);
   host.setBack(
     onBack
       ? () => {
@@ -479,7 +490,7 @@ export async function renderStage(
     el.replaceChildren(text({ text: t("deployGone"), tone: "subtle" }));
     return;
   }
-  host.setBack(null);
+  backTo(host, undefined);
   const parts = partsOf(station);
   const multipleRepos = new Set(parts.map(({ repo }) => repo)).size > 1;
   const environments = list({
@@ -1279,7 +1290,7 @@ export async function renderWorkflowLogs(
   back: () => void,
   host: WindowHost,
 ): Promise<void> {
-  backTo(host, back);
+  backTo(host, back, "full");
   const label = t("workflowLogs");
   const download = downloadRunLogs(api, repo, runId);
   const rawLogs: { title: string; text: string }[] = [];
@@ -1528,7 +1539,7 @@ export async function renderLog(
   host: WindowHost,
 ): Promise<void> {
   const state = jobStep(job.status, job.conclusion);
-  backTo(host, back);
+  backTo(host, back, "full");
   const headSlot = stack(jobHead(job, d));
   const logSlot = stack(skeleton({ lines: 4 }));
   const body = stack(headSlot, logSlot);
@@ -1560,11 +1571,15 @@ export async function renderLog(
           fullBody.style.gap = body.style.gap;
           fullBody.style.padding = body.style.padding;
           el.replaceChildren(fullBody);
-          backTo(host, () => {
-            el.replaceChildren(body);
-            backTo(host, back);
-            fullLog.focus();
-          });
+          backTo(
+            host,
+            () => {
+              el.replaceChildren(body);
+              backTo(host, back, "full");
+              fullLog.focus();
+            },
+            "full",
+          );
         },
       });
       actions.unshift(fullLog);

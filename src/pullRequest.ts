@@ -14,7 +14,7 @@ import {
   tabs,
   text,
 } from "@barynt/plugin-sdk/ui";
-import type { WindowHost } from "./deployments";
+import { backTo, type WindowHost } from "./deployments";
 import {
   development,
   prProgress,
@@ -191,7 +191,7 @@ export async function renderPullRequest(
     const slot = stack();
     const drawList = () => {
       resetWorkflows = undefined;
-      host.setBack(null);
+      backTo(host, undefined);
       slot.replaceChildren(
         runs.length
           ? list({

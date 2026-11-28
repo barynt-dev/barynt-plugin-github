@@ -1,4 +1,4 @@
-import { type DownloadFile, Plugin } from "@barynt/plugin-sdk";
+import { type DownloadFile, type ModalSize, Plugin } from "@barynt/plugin-sdk";
 import {
   copyBranchNameAction,
   createBranchAction,
@@ -73,6 +73,7 @@ export default class GitHub extends Plugin {
             this.openSettings(level),
           download: (file: DownloadFile) => this.download(file),
           setBack: (onBack: (() => void) | null) => this.setBack(onBack),
+          setSize: (size: ModalSize | null) => this.setModalSize(size),
         };
         if (modal?.view === "pull-request") {
           await renderPullRequest(

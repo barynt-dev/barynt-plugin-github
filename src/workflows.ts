@@ -327,7 +327,7 @@ export async function renderRun(
   { openFailed = false }: { openFailed?: boolean } = {},
 ): Promise<void> {
   const pending = skeleton({ lines: 4 });
-  backTo(host, onBack);
+  backTo(host, onBack, "full");
   el.replaceChildren(pending);
   const run = await getRun(api, view.repo, view.runId);
   if (!pending.isConnected) return;
