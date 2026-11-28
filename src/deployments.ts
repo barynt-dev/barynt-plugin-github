@@ -512,16 +512,15 @@ export async function renderStage(
   el.replaceChildren(environments);
 }
 
-/** A version as people read it: the short commit, and its message when
- *  the issue's commits have it. */
-function version(
-  run: DeploymentRun,
-  commits: { sha: string; message: string }[],
-): string {
-  if (!run.sha) return run.ref ?? "—";
-  const short = run.sha.slice(0, 7);
-  const message = commits.find((c) => c.sha.startsWith(short))?.message;
-  return message ? `${short} · ${message}` : short;
+/** The precise deployed commit, displayed as a short SHA. */
+function commitVersion(repo: string, sha: string): string | HTMLElement {
+  const short = sha.slice(0, 7);
+  if (!/^[0-9a-f]{7,64}$/i.test(sha)) return short;
+  const repository = repo.split("/").map(encodeURIComponent).join("/");
+  return link({
+    text: short,
+    href: `https://github.com/${repository}/commit/${sha}`,
+  });
 }
 
 const footOf = (actions: HTMLElement[]) => {
@@ -627,7 +626,9 @@ export async function renderDeployment(
       {
         label: t("deployVersion"),
         value: text({
-          text: [d.sha?.slice(0, 7), d.ref].filter(Boolean).join(" · ") || "—",
+          text: d.sha
+            ? [commitVersion(d.repo, d.sha), ...(d.ref ? [` · ${d.ref}`] : [])]
+            : (d.ref ?? "—"),
           mono: true,
         }),
       },
@@ -675,8 +676,23 @@ export async function renderDeployment(
           const l = deploymentLook(r.state);
           const active = i === 0 && r.state === "success";
           const id = deploymentRunId(d.repo, r);
+          const sha = r.sha;
+          const message = sha
+            ? commits.find(
+                (commit) =>
+                  commit.repo === d.repo && commit.sha.startsWith(sha),
+              )?.message
+            : undefined;
+          const title =
+            message?.split("\n")[0] ||
+            r.workflow ||
+            r.ref ||
+            t("deployVersion");
           return {
-            title: version(r, commits),
+            title,
+            note: [r.ref, r.workflow]
+              .filter((value) => value && value !== title)
+              .join(" · "),
             icon: stateIcon(r.state),
             meta: formatDateTime(Date.parse(r.at)),
             ...(id
@@ -701,6 +717,7 @@ export async function renderDeployment(
                 ? { href: r.logUrl }
                 : {}),
             aside: [
+              ...(sha ? [commitVersion(d.repo, sha)] : []),
               badge({
                 text: active ? t("deployActive") : l.text,
                 tone: active ? "success" : l.tone,

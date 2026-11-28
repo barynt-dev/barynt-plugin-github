@@ -713,6 +713,11 @@ describe("the GitHub plugin", () => {
           .querySelector('[role="tab"][aria-selected="true"]')
           ?.getAttribute("data-tab");
       expect(selected()).toBe("overview");
+      const currentCommit = inModal.querySelector(
+        'a[href="https://github.com/acme/web/commit/ccc1111aaaa"]',
+      );
+      expect(currentCommit?.textContent).toBe("ccc1111");
+      expect(currentCommit?.getAttribute("target")).toBe("_blank");
       expect(tab("history")?.textContent).toBe("History · 2");
       expect(inModal.querySelectorAll(".bui-list-item")).toHaveLength(0);
       const workflow =
@@ -733,9 +738,13 @@ describe("the GitHub plugin", () => {
       tab("history")?.click();
       expect(selected()).toBe("history");
       expect(inModal.querySelectorAll(".bui-list-item")).toHaveLength(2);
-      const previous = [
-        ...inModal.querySelectorAll<HTMLButtonElement>("button.bui-list-title"),
-      ].find((item) => item.textContent === "bbb2222");
+      const previousCommit = inModal.querySelector(
+        'a[href="https://github.com/acme/web/commit/bbb2222"]',
+      );
+      expect(previousCommit?.textContent).toBe("bbb2222");
+      const previous = previousCommit
+        ?.closest(".bui-list-item")
+        ?.querySelector<HTMLButtonElement>("button.bui-list-title");
       expect(previous).toBeDefined();
       previous?.click();
       await settle();
