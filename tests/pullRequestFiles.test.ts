@@ -269,7 +269,9 @@ it("shows split diffs, filters files and sends inline drafts with a personal rev
   ).toContain("Existing comment");
   const thread = root.querySelector(".gh-review-thread");
   expect(thread?.closest("td")?.colSpan).toBe(2);
-  expect(thread?.querySelector(".bui-badge")?.textContent).toBe("Question");
+  expect(
+    thread?.querySelector(".gh-review-comment-heading .bui-badge")?.textContent,
+  ).toBe("Question");
   expect(thread?.querySelectorAll(".gh-review-comment")).toHaveLength(2);
   expect(thread?.textContent).toContain("Thread reply");
   expect(root.querySelector(".bui-code-diff-versions")).not.toBeNull();
@@ -294,6 +296,13 @@ it("shows split diffs, filters files and sends inline drafts with a personal rev
   await settle();
   expect(root.textContent).toContain("1 draft line comment");
   expect(root.querySelector(".bui-popover")).toBeNull();
+  const draftCard = root.querySelector(".gh-review-comment-draft");
+  expect(
+    draftCard?.querySelector(".gh-review-draft-meta")?.textContent,
+  ).toContain("After · line 10");
+  expect(draftCard?.querySelector(".bui-markdown")?.textContent).toContain(
+    "Could this use a clearer name?",
+  );
 
   const search = root.querySelector<HTMLInputElement>('input[type="search"]');
   if (search) {

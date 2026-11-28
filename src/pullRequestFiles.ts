@@ -1548,17 +1548,13 @@ function renderFiles(
               const existing = comments.get(key) ?? [];
               const draft = drafts.get(key);
               if (!existing.length && !draft) return;
-              const context = text({
-                text: lineLocation(address.side, address.line),
-                size: "xs",
-                tone: "subtle",
-                weight: "semibold",
-              });
+              const location = lineLocation(address.side, address.line);
+              const context = () =>
+                text({ text: location, size: "xs", tone: "subtle" });
               const notes = stack(
-                context,
                 ...reviewThreads(existing).map((thread) => {
                   const group = stack(
-                    ...thread.map((comment) => {
+                    ...thread.map((comment, index) => {
                       const author = comment.user?.login ?? t("reviewComment");
                       const date =
                         typeof comment.created_at === "string" &&
@@ -1571,16 +1567,19 @@ function renderFiles(
                       });
                       permalink.classList.add("gh-review-comment-link");
                       if (date) permalink.title = formatDateTime(date);
+                      const { tag, content } = formatComment(
+                        comment.body,
+                        baseUrl,
+                      );
                       const identity = row(
                         avatar({ name: author, size: "sm" }),
                         text({ text: author, weight: "semibold", size: "sm" }),
+                        index === 0 && context(),
+                        tag,
                         permalink,
                       );
                       identity.classList.add("gh-review-comment-heading");
-                      const commentBody = stack(
-                        identity,
-                        formatComment(comment.body, baseUrl),
-                      );
+                      const commentBody = stack(identity, content);
                       commentBody.classList.add("gh-review-comment");
                       return commentBody;
                     }),
@@ -1590,6 +1589,7 @@ function renderFiles(
                 }),
               );
               notes.classList.add("gh-review-notes");
+              if (split && address.side === "RIGHT") notes.dataset.after = "";
               if (draft) {
                 const draftActions = row(
                   button({
@@ -1617,15 +1617,16 @@ function renderFiles(
                   }),
                 );
                 draftActions.classList.add("gh-review-draft-actions");
-                const draftHeader = row(
-                  badge({ text: t("reviewDraft"), tone: "warning" }),
-                  draftActions,
+                const { tag, content } = formatComment(draft.body, baseUrl);
+                const metadata = row(
+                  context(),
+                  badge({ text: t("reviewDraft"), tone: "neutral" }),
+                  tag,
                 );
+                metadata.classList.add("gh-review-draft-meta");
+                const draftHeader = row(metadata, draftActions);
                 draftHeader.classList.add("gh-review-comment-heading");
-                const draftCard = stack(
-                  draftHeader,
-                  formatComment(draft.body, baseUrl),
-                );
+                const draftCard = stack(draftHeader, content);
                 draftCard.classList.add(
                   "gh-review-comment",
                   "gh-review-comment-draft",
@@ -1907,13 +1908,10 @@ function formatComment(body: string, baseUrl: string) {
       }),
     );
   }
-  if (!tag) return rendered;
-  const tagged = stack(
-    row(badge({ text: t(tag.label), tone: tag.tone })),
-    rendered,
-  );
-  tagged.classList.add("gh-review-tagged-comment");
-  return tagged;
+  return {
+    tag: tag && badge({ text: t(tag.label), tone: tag.tone }),
+    content: rendered,
+  };
 }
 
 function reviewThreads(comments: ReviewComment[]): ReviewComment[][] {

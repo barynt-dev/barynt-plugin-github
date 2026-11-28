@@ -186,12 +186,13 @@
 .gh-review-line-editor-actions {
   justify-content: flex-end;
 }
-.gh-review-notes {
-  width: min(100%, 40rem);
+.bui-stack.gh-review-notes {
+  width: min(100%, 37rem);
   gap: var(--barynt-space-2);
-  padding-inline-start: var(--barynt-space-2);
-  border-inline-start: 2px solid var(--barynt-color-border);
   font-family: var(--barynt-font-family);
+}
+.gh-review-notes[data-after] {
+  margin-inline-start: auto;
 }
 .gh-review-thread,
 .gh-review-comment-draft {
@@ -199,19 +200,22 @@
   border-radius: var(--barynt-radius-md);
   background: var(--barynt-color-surface-raised);
 }
-.gh-review-thread {
+.bui-stack.gh-review-thread {
   gap: 0;
 }
-.gh-review-comment {
-  gap: var(--barynt-space-2);
+.bui-stack.gh-review-comment {
+  gap: var(--barynt-space-1);
   padding: var(--barynt-space-2) var(--barynt-space-3);
 }
 .gh-review-comment + .gh-review-comment {
   border-block-start: 1px solid var(--barynt-color-border);
 }
-.gh-review-comment-heading {
-  gap: var(--barynt-space-2);
-  flex-wrap: wrap;
+.gh-review-comment-draft {
+  border-style: dashed;
+}
+.gh-review-comment-draft .gh-review-comment-heading {
+  flex-wrap: nowrap;
+  align-items: flex-start;
 }
 .gh-review-comment-link,
 .gh-review-draft-actions {
@@ -219,16 +223,19 @@
   color: var(--barynt-color-text-subtle);
   font-size: var(--barynt-font-size-xs);
 }
-.gh-review-draft-actions,
-.gh-review-tagged-comment {
+.bui-row.gh-review-draft-meta {
+  gap: var(--barynt-space-1) var(--barynt-space-2);
+  min-height: 1.75rem;
+}
+.bui-row.gh-review-draft-actions {
+  flex: none;
   gap: var(--barynt-space-1);
 }
-.gh-review-comment-draft {
-  border-color: color-mix(
-    in srgb,
-    var(--barynt-color-warning) 42%,
-    var(--barynt-color-border)
-  );
+.bui-row.gh-review-draft-actions .bui-button {
+  width: 1.75rem;
+  height: 1.75rem;
+  min-width: 1.75rem;
+  min-height: 1.75rem;
 }
 .gh-review-comment .gh-review-suggestion {
   border-inline-start: 2px solid var(--barynt-color-info);
