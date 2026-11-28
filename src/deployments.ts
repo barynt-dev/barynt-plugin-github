@@ -338,22 +338,24 @@ export async function deploymentParts(
               }),
       }),
     );
-  // Folded away or not — each person's own; what needs someone opens it.
+  // Collapsed by default; keep the person’s preference.
   const kept = await api.storage.personal
     .get<boolean>(FOLD_DEPLOY)
     .catch(() => null);
-  const urgent = visible.some(
-    (d) => d.state === "failure" || d.state === "waiting",
-  );
   return [
     sectionHeader({
       size: "sm",
       title: t("deployments"),
       icon: "rocket",
       count: visible.length,
+      ...(failed
+        ? { status: { text: t("deployFailed"), tone: "danger" as const } }
+        : waiting
+          ? { status: { text: t("deployWaiting"), tone: "warning" as const } }
+          : {}),
       fold: {
         content: parts,
-        open: urgent || kept !== false,
+        open: kept === true,
         onToggle: (on) => {
           void api.storage.personal.set(FOLD_DEPLOY, on).catch(() => {});
         },

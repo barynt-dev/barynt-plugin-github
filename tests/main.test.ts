@@ -562,29 +562,78 @@ describe("the GitHub plugin", () => {
       },
       handlers: {
         "issueData.list": () => ({
-          "i-1": ["production", "pr-42", "test", "staging"].map(
-            (environment) => ({
-              key: `deployment:${environment}`,
+          "i-1": [
+            ...["production", "pr-42", "test", "staging"].map(
+              (environment) => ({
+                key: `deployment:${environment}`,
+                updatedAt: at,
+                value: {
+                  kind: "deployment",
+                  repo: "acme/web",
+                  environment,
+                  production: environment === "production",
+                  state: environment === "production" ? "failure" : "success",
+                  ref: "main",
+                  sha: "abc",
+                  url: null,
+                  at,
+                },
+              }),
+            ),
+            {
+              key: "branch:main",
               updatedAt: at,
               value: {
-                kind: "deployment",
+                kind: "branch",
                 repo: "acme/web",
-                environment,
-                production: environment === "production",
-                state: "success",
-                ref: "main",
-                sha: "abc",
+                name: "main",
                 url: null,
+                deleted: false,
                 at,
               },
-            }),
-          ),
+            },
+          ],
+        }),
+        "net.fetch": () => ({
+          status: 200,
+          headers: {},
+          text: JSON.stringify({
+            workflow_runs: [
+              {
+                id: 1,
+                name: "CI",
+                path: ".github/workflows/ci.yml",
+                status: "completed",
+                conclusion: "failure",
+              },
+            ],
+          }),
         }),
       },
     });
     const { unload } = await loadPlugin(GitHub, host);
     try {
       await new Promise((resolve) => setTimeout(resolve, 0));
+      const sections = [...root.querySelectorAll("details.bui-fold")];
+      expect(
+        sections.map(
+          (section) => section.querySelector(".bui-section-title")?.textContent,
+        ),
+      ).toEqual([
+        "Branch",
+        "Pull requests",
+        "Workflows",
+        "Deployments",
+        "Commits",
+      ]);
+      expect(sections[2].hasAttribute("open")).toBe(false);
+      expect(sections[3].hasAttribute("open")).toBe(false);
+      expect(
+        sections[2].querySelector(".bui-section-status")?.textContent,
+      ).toBe("1 failed");
+      expect(
+        sections[3].querySelector(".bui-section-status")?.textContent,
+      ).toBe("Failed");
       const layouts = [...root.querySelectorAll(".bui-pipeline")];
       expect(layouts).toHaveLength(2);
       expect(layouts[0].hasAttribute("data-layout")).toBe(false);

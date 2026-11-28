@@ -668,6 +668,28 @@ export async function renderDevelopment(
     }),
   );
 
+  const redraw = () =>
+    void renderDevelopment(
+      api,
+      el,
+      issueId,
+      run,
+      openSettings,
+      focus,
+      openModal,
+    );
+  const [workflows, deployments] = await Promise.all([
+    workflowParts(
+      api,
+      dev.branches.map((b) => ({ name: b.name, repo: b.repo })),
+      openModal,
+      redraw,
+      openSettings,
+    ),
+    deploymentParts(api, dev.deployments, dev.commits, openModal, redraw),
+  ]);
+  parts.push(...workflows, ...deployments);
+
   // One line each — its first, the rest cut off — that opens the commit
   // on GitHub. The section folds away like the others.
   // Folded by default, like the pull requests.
@@ -733,35 +755,6 @@ export async function renderDevelopment(
         },
       },
     }),
-  );
-
-  const redraw = () =>
-    void renderDevelopment(
-      api,
-      el,
-      issueId,
-      run,
-      openSettings,
-      focus,
-      openModal,
-    );
-  // Where it runs: its environments, production last (BARY-238).
-  parts.push(
-    ...(await deploymentParts(
-      api,
-      dev.deployments,
-      dev.commits,
-      openModal,
-      redraw,
-    )),
-    // The GitHub Actions runs on its branches that aren't a deployment.
-    ...(await workflowParts(
-      api,
-      dev.branches.map((b) => ({ name: b.name, repo: b.repo })),
-      openModal,
-      redraw,
-      openSettings,
-    )),
   );
 
   // In the issue's sidebar, without a box: edge to edge with its fields,

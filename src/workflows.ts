@@ -299,8 +299,7 @@ export async function workflowParts(
       }),
     fold: {
       content,
-      // A failure opens it, whatever was kept.
-      open: failed > 0 || kept === true,
+      open: kept === true,
       onToggle: (on) => {
         void api.storage.personal.set(FOLD_WORKFLOWS, on).catch(() => {});
       },
