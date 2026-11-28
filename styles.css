@@ -407,3 +407,8 @@
 .gh-review-reference-panel .bui-pick-panel {
   width: min(26rem, calc(100vw - 5rem));
 }
+
+.bui-popover .gh-review-reference-panel .bui-pick-panel {
+  position: static;
+  width: 100%;
+}

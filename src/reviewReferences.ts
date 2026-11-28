@@ -57,6 +57,7 @@ function parseLines(text: string): LineRange | undefined | null {
 export function reviewReferenceControl(options: {
   files(): readonly PullRequestFile[];
   current(): PullRequestFile | undefined;
+  initialLocation?: { side: ReferenceSide; line: number };
   hasMore(): boolean;
   loadMore(): Promise<void>;
   resolve(
@@ -66,6 +67,7 @@ export function reviewReferenceControl(options: {
   ): Promise<string>;
   onInsert(value: string): void;
   onBusy(busy: boolean): void;
+  onDismiss?(): void;
 }) {
   let file: PullRequestFile | undefined;
   let pending = false;
@@ -130,7 +132,8 @@ export function reviewReferenceControl(options: {
     variant: "ghost",
     onClick: () => {
       close();
-      trigger.focus();
+      if (options.onDismiss) options.onDismiss();
+      else trigger.focus();
     },
   });
   const path = stack();
@@ -147,18 +150,25 @@ export function reviewReferenceControl(options: {
     size: "sm",
     icon: "link",
     variant: "ghost",
-    onClick: () => {
-      if (!panel.hidden) {
-        close();
-        return;
-      }
-      refreshFiles();
-      setFile(options.current() ?? options.files()[0]);
-      panel.hidden = false;
-      trigger.setAttribute("aria-expanded", "true");
-    },
+    onClick: () => (panel.hidden ? open() : close()),
   });
   trigger.setAttribute("aria-expanded", "false");
+
+  function open(search = false) {
+    if (disabled || pending) return;
+    if (panel.hidden) {
+      refreshFiles();
+      setFile(options.current() ?? options.files()[0]);
+      if (options.initialLocation && file) {
+        revision.value = options.initialLocation.side;
+        lines.value = String(options.initialLocation.line);
+        sync();
+      }
+      panel.hidden = false;
+      trigger.setAttribute("aria-expanded", "true");
+    }
+    if (search) picker.open();
+  }
 
   function refreshFiles() {
     picker.setOptions(
@@ -236,6 +246,7 @@ export function reviewReferenceControl(options: {
   return {
     trigger,
     panel,
+    open,
     close,
     disable(value: boolean) {
       disabled = value;

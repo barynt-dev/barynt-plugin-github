@@ -66,6 +66,15 @@ type Draft = {
   body: string;
 };
 
+function referenceSlashCommand(open: () => void) {
+  return {
+    id: "file-reference",
+    label: t("reviewReferenceSlash"),
+    keywords: ["datei", "zeile", "code", "file", "line", "permalink"],
+    run: open,
+  };
+}
+
 const fileStatus = {
   added: { label: "reviewAdded", icon: "plus", tone: "success" },
   modified: { label: "reviewModified", icon: "pencil", tone: "info" },
@@ -444,6 +453,7 @@ function renderFiles(
     rows: 4,
     actions: [references.trigger, templateMenu],
     onEscape: () => review.close(),
+    slashCommands: [referenceSlashCommand(() => references.open(true))],
     onInput: () => updateSubmit(),
   });
   const reviewProgress = text({ text: "", tone: "subtle", size: "xs" });
@@ -1262,7 +1272,9 @@ function renderFiles(
                           ({ prefix }) => prefix === draftTag(field.value),
                         );
                         tagMenu.setText(t(tag?.label ?? "reviewTagNone"));
-                        save.disabled = !draftContent(field.value).trim();
+                        save.disabled =
+                          insertingLineReference ||
+                          !draftContent(field.value).trim();
                       }
                       const suggestion =
                         address.side === "RIGHT" &&
@@ -1279,6 +1291,21 @@ function renderFiles(
                             field.focusCode("suggestion", [edit.from, edit.to]);
                           },
                         });
+                      let insertingLineReference = false;
+                      const lineReferences = reviewReferenceControl({
+                        files: () => files,
+                        current: () => file,
+                        initialLocation: { side, line: number },
+                        hasMore: () => more,
+                        loadMore: () => loadPages(false),
+                        resolve: resolveReference,
+                        onInsert: (value) => field.insert(value),
+                        onDismiss: () => field.focus(),
+                        onBusy: (busy) => {
+                          insertingLineReference = busy;
+                          updateDraftControls();
+                        },
+                      });
                       const linkFeedback = stack();
                       linkFeedback.classList.add(
                         "gh-review-reference-feedback",
@@ -1322,6 +1349,11 @@ function renderFiles(
                         actions: [tagMenu, suggestion, linkLine],
                         onInput: updateDraftControls,
                         onEscape: () => lineEditor?.close(true),
+                        slashCommands: [
+                          referenceSlashCommand(() =>
+                            lineReferences.open(true),
+                          ),
+                        ],
                       });
                       updateDraftControls();
                       const location = row(
@@ -1352,9 +1384,16 @@ function renderFiles(
                         anchor: action,
                         label,
                         content: [
-                          stack(location, field.el, linkFeedback, actions),
+                          stack(
+                            location,
+                            field.el,
+                            lineReferences.panel,
+                            linkFeedback,
+                            actions,
+                          ),
                         ],
                         onClose: () => {
+                          lineReferences.close();
                           lineEditor = undefined;
                           updateSubmit();
                         },
