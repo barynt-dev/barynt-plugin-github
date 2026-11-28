@@ -1251,13 +1251,23 @@ function jobHead(
   );
   title.style.alignItems = "center";
   title.style.flexWrap = "wrap";
-  const { workflow, workflowFile, workflowFileUrl, environment } = deployment;
+  const {
+    workflow,
+    workflowFile,
+    workflowFileUrl,
+    environment,
+    runNumber,
+    logUrl,
+  } = deployment;
   const location =
     workflowFile && workflowFileUrl
       ? link({ text: workflowFile, href: workflowFileUrl })
       : (workflowFile ?? environment);
   const facts = [
     workflow ?? "",
+    runNumber != null && logUrl
+      ? link({ text: `#${runNumber}`, href: logUrl })
+      : "",
     location,
     duration(job.startedAt, job.completedAt),
   ].filter(Boolean);

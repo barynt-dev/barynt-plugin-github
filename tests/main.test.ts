@@ -212,6 +212,7 @@ describe("the GitHub plugin", () => {
                   : {
                       id: 42,
                       name: "CI run",
+                      run_number: 12,
                       path: ".github/workflows/build.yml@refs/heads/feature/logs",
                       head_branch: "feature/logs",
                       head_sha: "abcd1234",
@@ -256,9 +257,13 @@ describe("the GitHub plugin", () => {
       expect(
         group?.querySelector("summary .bui-badge")?.getAttribute("data-tone"),
       ).toBe("success");
+      const runUrl = "https://github.com/acme/web/actions/runs/42";
+      const runLink = () => root.querySelector(`a[href="${runUrl}"]`);
+      expect(runLink()?.textContent).toBe("#12");
       press("Build job");
       await settle();
-      const workflowFile = root.querySelector("a.bui-link");
+      expect(runLink()?.textContent).toBe("#12");
+      const workflowFile = root.querySelector('a[href$="/build.yml"]');
       expect(workflowFile?.textContent).toBe("build.yml");
       expect(workflowFile?.getAttribute("href")).toBe(
         "https://github.com/acme/web/blob/abcd1234/.github/workflows/build.yml",

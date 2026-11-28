@@ -332,8 +332,11 @@ export async function renderRun(
   );
   title.style.alignItems = "center";
   title.style.flexWrap = "wrap";
+  const runNumber = run.number ?? run.id;
+  const runUrl =
+    run.url ?? `https://github.com/${run.repo}/actions/runs/${run.id}`;
   const facts = [
-    run.number ? `#${run.number}` : null,
+    link({ text: `#${runNumber}`, href: runUrl }),
     run.event === "workflow_dispatch" && run.actor
       ? t("startedBy", { name: reviewer(run.actor).name })
       : run.event,
@@ -341,10 +344,14 @@ export async function renderRun(
     run.sha?.slice(0, 7),
     runDuration(run),
     run.updatedAt ? ago(run.updatedAt) : null,
-  ].filter(Boolean);
+  ].filter((fact): fact is string | HTMLElement => Boolean(fact));
   const head = stack(
     title,
-    text({ text: facts.join(" · "), size: "xs", tone: "subtle" }),
+    text({
+      text: facts.flatMap((fact, index) => (index ? [" · ", fact] : [fact])),
+      size: "xs",
+      tone: "subtle",
+    }),
   );
   head.style.gap = "0.25rem";
 
@@ -360,9 +367,10 @@ export async function renderRun(
     ref: run.branch,
     sha: run.sha,
     url: run.url,
-    logUrl: run.url,
+    logUrl: runUrl,
     workflow: run.name,
     runId: run.id,
+    runNumber,
     at: run.updatedAt ?? run.startedAt ?? new Date().toISOString(),
   };
   const jobs = stack(skeleton({ lines: 3 }));
