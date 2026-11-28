@@ -193,9 +193,11 @@ export async function renderPullRequest(
   };
 
   // ─── Workflows ─────────────────────────────────────────────────────────
+  let resetWorkflows: (() => void) | undefined;
   const workflows = () => {
     const slot = stack();
     const drawList = () => {
+      resetWorkflows = undefined;
       host.setBack(null);
       slot.replaceChildren(
         runs.length
@@ -214,15 +216,19 @@ export async function renderPullRequest(
                   tone: RUN_TONE[runStep(run) as keyof typeof RUN_TONE],
                 }),
                 aside: [badge(runLook(run))],
-                // Its jobs and logs, here in the window.
-                onClick: () =>
+                // Keep pending detail renders off the list after a tab reset.
+                onClick: () => {
+                  const detail = stack();
+                  slot.replaceChildren(detail);
+                  resetWorkflows = drawList;
                   void renderRun(
                     api,
-                    slot,
+                    detail,
                     { repo: run.repo, runId: run.id, name: run.name },
                     host,
                     drawList,
-                  ),
+                  );
+                },
               })),
             })
           : text({ text: t("noWorkflowRuns"), tone: "subtle", size: "sm" }),
@@ -256,6 +262,7 @@ export async function renderPullRequest(
     tabs({
       label: `#${pr.number} ${withoutIssueKey(pr.title)}`,
       value: view.tab ?? (failed > 0 ? "workflows" : "overview"),
+      onChange: () => resetWorkflows?.(),
       tabs: [
         { id: "overview", label: t("prOverview"), content: overview },
         {

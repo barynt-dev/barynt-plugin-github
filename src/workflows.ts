@@ -315,8 +315,10 @@ export async function renderRun(
   host: WindowHost,
   onBack?: () => void,
 ): Promise<void> {
-  el.replaceChildren(skeleton({ lines: 4 }));
+  const pending = skeleton({ lines: 4 });
+  el.replaceChildren(pending);
   const run = await getRun(api, view.repo, view.runId);
+  if (!pending.isConnected) return;
   if (!run) {
     el.replaceChildren(
       text({ text: t("jobsUnavailable"), tone: "subtle", size: "sm" }),

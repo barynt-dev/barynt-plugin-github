@@ -162,6 +162,93 @@ describe("the GitHub plugin", () => {
     expect(noToken.root.textContent).toContain("or keep your own token");
   });
 
+  it("returns to the workflow list when reselecting the tab or switching back", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const entry = {
+      kind: "pull_request",
+      repo: "acme/web",
+      number: 42,
+      title: "Add tests",
+      state: "open",
+      branch: "web-1",
+      base: "main",
+      at: "2026-11-19T10:00:00Z",
+    };
+    const run = {
+      id: 7,
+      name: "Build checks",
+      path: ".github/workflows/build.yml",
+      status: "completed",
+      conclusion: "success",
+    };
+    const response = (data: unknown) => ({
+      status: 200,
+      headers: {},
+      text: JSON.stringify(data),
+    });
+    const delayedRun = Promise.withResolvers<ReturnType<typeof response>>();
+    let runRequests = 0;
+    const host = createTestHost({
+      root,
+      context: {
+        slot: { kind: "issuePanel", id: "development" },
+        issueId: "i-1",
+        modal: {
+          view: "pull-request",
+          data: { repo: "acme/web", number: 42, tab: "workflows" },
+        },
+      },
+      handlers: {
+        "issueData.list": () => ({
+          "i-1": [{ key: "pr", value: entry, updatedAt: entry.at }],
+        }),
+        "net.fetch": (params) => {
+          const { url } = params as { url: string };
+          if (url.includes("/actions/runs?"))
+            return response({ workflow_runs: [run] });
+          if (url.endsWith("/actions/runs/7")) {
+            runRequests++;
+            return runRequests === 1 ? response(run) : delayedRun.promise;
+          }
+          return response({ jobs: [] });
+        },
+      },
+    });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const press = (selector: string) => {
+      const button = root.querySelector<HTMLButtonElement>(selector);
+      if (!button) throw new Error(`Missing button: ${selector}`);
+      button.click();
+    };
+    const { unload } = await loadPlugin(GitHub, host);
+    try {
+      await settle();
+      press("button.bui-list-title");
+      await settle();
+      expect(root.textContent).toContain("Entire run log");
+      expect(host.back).toBeFunction();
+
+      press('[role="tab"][data-tab="workflows"]');
+      expect(root.textContent).not.toContain("Entire run log");
+      expect(host.back).toBeNull();
+      press("button.bui-list-title");
+
+      press('[role="tab"][data-tab="overview"]');
+      press('[role="tab"][data-tab="workflows"]');
+      delayedRun.resolve(response(run));
+      await settle();
+      expect(root.querySelector("button.bui-list-title")?.textContent).toBe(
+        "Build checks",
+      );
+      expect(root.textContent).not.toContain("Entire run log");
+      expect(host.back).toBeNull();
+    } finally {
+      await unload();
+      root.remove();
+    }
+  });
+
   it("shows complete scrollable logs inside each workflow job step", async () => {
     const root = document.createElement("div");
     document.body.append(root);
