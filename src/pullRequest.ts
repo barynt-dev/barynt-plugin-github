@@ -1,4 +1,4 @@
-import type { Plugin } from "@barynt/plugin-sdk";
+import type { ModalHeight, Plugin } from "@barynt/plugin-sdk";
 import {
   badge,
   button,
@@ -95,8 +95,13 @@ export async function renderPullRequest(
   el: HTMLElement,
   issueId: string,
   view: PullRequestWindow,
-  host: WindowHost,
+  host: WindowHost & { setHeight(height: ModalHeight | null): void },
 ): Promise<void> {
+  const resizeForTab = (tab: string | undefined) => {
+    host.setSize(tab === "files" ? "xl" : null);
+    host.setHeight(tab === "files" ? "full" : null);
+  };
+  resizeForTab(view.tab);
   el.replaceChildren(skeleton({ lines: 5 }));
   const data = await api.issueData.list([issueId]);
   const raw = data[issueId] ?? [];
@@ -260,14 +265,13 @@ export async function renderPullRequest(
     });
 
   const count = (label: string, n: number) => (n ? `${label} · ${n}` : label);
-  if (view.tab === "files") host.setSize("xl");
   el.replaceChildren(
     tabs({
       label: `#${pr.number} ${withoutIssueKey(pr.title)}`,
       value: view.tab ?? (failed > 0 ? "workflows" : "overview"),
       onChange: (tab) => {
         resetWorkflows?.();
-        host.setSize(tab === "files" ? "xl" : null);
+        resizeForTab(tab);
       },
       tabs: [
         { id: "overview", label: t("prOverview"), content: overview },

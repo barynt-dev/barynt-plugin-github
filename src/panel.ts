@@ -139,7 +139,6 @@ function openPullRequestWindow(
 ): void {
   openModal({
     view: "pull-request",
-    height: "full",
     title: `#${pr.number} ${withoutIssueKey(pr.title)}`.slice(0, 120),
     size: "lg",
     data: { repo: pr.repo, number: pr.number, tab },

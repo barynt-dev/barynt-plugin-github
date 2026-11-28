@@ -134,9 +134,10 @@ describe("the GitHub plugin", () => {
     expect(panel.host.openedModals[0]).toMatchObject({
       view: "pull-request",
       size: "lg",
-      height: "full",
       data: { repo: "acme/web", number: 42, tab: "overview" },
     });
+
+    expect(panel.host.openedModals[0].height).toBeUndefined();
 
     for (const state of ["closed", "merged"] as const) {
       const older = { ...pr, state, createdAt: undefined };
@@ -190,6 +191,17 @@ describe("the GitHub plugin", () => {
     await settle();
     await settle();
     expect(window.root.textContent).toContain("tom");
+    const tab = (id: string) =>
+      [...window.root.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+        (button) => button.textContent === id,
+      );
+    expect(window.host.modalHeightOverride).toBeNull();
+    tab("Files")?.click();
+    expect(window.host.modalHeightOverride).toBe("full");
+    expect(window.host.modalSizeOverride).toBe("xl");
+    tab("Overview")?.click();
+    expect(window.host.modalHeightOverride).toBeNull();
+    expect(window.host.modalSizeOverride).toBeNull();
     expect(
       window.host.calls.find(
         (c) =>
