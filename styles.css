@@ -1,1 +1,110 @@
 /* The GitHub plugin's frames. Barynt's tokens, so it fits light and dark. */
+
+.gh-review-header,
+.gh-review-file-heading {
+  justify-content: space-between;
+}
+.gh-review-file-heading > h4 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.gh-review-columns {
+  display: grid;
+  grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--barynt-space-4);
+}
+.gh-review-list {
+  gap: var(--barynt-space-1);
+  max-height: 56vh;
+  overflow: auto;
+  padding: var(--barynt-space-1);
+}
+.gh-review-file {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--barynt-space-2);
+  text-align: start;
+  padding: var(--barynt-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--barynt-radius-sm);
+  color: var(--barynt-color-text);
+  background: transparent;
+  cursor: pointer;
+  width: 100%;
+}
+.gh-review-file:hover {
+  background: var(--barynt-color-surface-hovered);
+}
+.gh-review-file[aria-pressed="true"] {
+  background: var(--barynt-color-primary-subtle);
+  border-color: var(--barynt-color-primary);
+}
+.gh-review-file > .bui-diff {
+  flex: none;
+  font-size: var(--barynt-font-size-xs);
+}
+.gh-review-path {
+  min-width: 0;
+  gap: 0;
+}
+.gh-review-path .bui-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gh-review-file-name {
+  font-weight: 600;
+}
+.gh-review .bui-stack:empty {
+  display: none;
+}
+.gh-review .gh-review-line-action {
+  position: sticky;
+  inset-inline-end: 0;
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-inline-start: var(--barynt-space-1);
+  color: var(--barynt-color-primary);
+}
+@media (hover: hover) {
+  .gh-review-line-action:not(:focus-visible) {
+    opacity: 0;
+  }
+  .bui-code-diff-line:hover .gh-review-line-action {
+    opacity: 1;
+  }
+}
+.gh-review-submit {
+  border: 1px solid var(--barynt-color-border);
+  border-radius: var(--barynt-radius-md);
+  padding: var(--barynt-space-2) var(--barynt-space-3);
+}
+.gh-review-submit > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.gh-review-submit[open] > summary {
+  margin-bottom: var(--barynt-space-3);
+}
+.gh-review-notes > .bui-stack {
+  border: 1px solid var(--barynt-color-border);
+  border-radius: var(--barynt-radius-sm);
+  padding: var(--barynt-space-2);
+  font-family: var(--barynt-font-family);
+}
+.gh-review-message {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+@media (max-width: 42rem) {
+  .gh-review-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gh-review-list {
+    max-height: 12rem;
+  }
+}

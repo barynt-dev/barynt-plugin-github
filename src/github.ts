@@ -40,6 +40,88 @@ async function github<T>(
   return { status: res.status, data };
 }
 
+export interface PullRequestFile {
+  filename: string;
+  previous_filename?: string;
+  status: string;
+  additions: number;
+  deletions: number;
+  patch?: string;
+}
+
+export interface ReviewComment {
+  id: number;
+  path: string;
+  line: number | null;
+  side: "LEFT" | "RIGHT";
+  body: string;
+  html_url: string;
+  user: { login: string } | null;
+}
+
+export type ReviewEvent = "COMMENT" | "APPROVE" | "REQUEST_CHANGES";
+
+function pullPath(repo: string, number: number): string {
+  return `/repos/${repo.split("/").map(encodeURIComponent).join("/")}/pulls/${number}`;
+}
+
+export async function reviewRevision(api: Api, repo: string, number: number) {
+  const result = await github<{
+    head: { sha: string };
+    base: { sha: string };
+    changed_files: number;
+    state: string;
+    draft?: boolean;
+  }>(api, pullPath(repo, number));
+  if (
+    result.status !== 200 ||
+    !result.data?.head?.sha ||
+    !result.data.base?.sha
+  )
+    throw new Error(t("reviewFilesFailed"));
+  return result.data;
+}
+
+export async function pullReviewPage<T>(
+  api: Api,
+  repo: string,
+  number: number,
+  resource: "files" | "comments",
+  page: number,
+): Promise<{ items: T[]; more: boolean }> {
+  const res = await api.net.fetch(
+    `${GITHUB}${pullPath(repo, number)}/${resource}?per_page=30&page=${page}`,
+    { headers: JSON_HEADERS },
+  );
+  if (res.status !== 200) throw new Error(t("reviewFilesFailed"));
+  const items = res.json<T[]>();
+  if (!Array.isArray(items)) throw new Error(t("reviewFilesFailed"));
+  return { items, more: /rel="next"/.test(res.headers.link ?? "") };
+}
+
+export async function submitPullReview(
+  api: Api,
+  repo: string,
+  number: number,
+  review: {
+    commit_id: string;
+    event: ReviewEvent;
+    body?: string;
+    comments?: {
+      path: string;
+      line: number;
+      side: "LEFT" | "RIGHT";
+      body: string;
+    }[];
+  },
+) {
+  return github(api, `${pullPath(repo, number)}/reviews`, {
+    method: "POST",
+    asPerson: true,
+    body: review,
+  });
+}
+
 /** Reads timestamps for pull requests stored before webhook timing was saved. */
 export async function pullRequestTiming(
   api: Api,

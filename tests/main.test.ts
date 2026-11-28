@@ -176,7 +176,7 @@ describe("the GitHub plugin", () => {
       const details = frame(reviewsOk, modal, { ...pr, state });
       const loaded = await loadPlugin(GitHub, details.host);
       await settle();
-      expect(details.root.querySelectorAll('[role="tab"]')).toHaveLength(4);
+      expect(details.root.querySelectorAll('[role="tab"]')).toHaveLength(5);
       await loaded.unload();
     }
 

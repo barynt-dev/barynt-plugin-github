@@ -25,6 +25,7 @@ import { sortEntries } from "./entries";
 import { branchRuns } from "./github";
 import { t } from "./i18n";
 import { NEXT_TONE, nextText, reviews } from "./panel";
+import { pullRequestFiles } from "./pullRequestFiles";
 import { prLook } from "./row";
 import { ago } from "./time";
 import {
@@ -42,7 +43,12 @@ import {
 
 type Api = Plugin["api"];
 
-export type PullRequestTab = "overview" | "workflows" | "reviews" | "commits";
+export type PullRequestTab =
+  | "overview"
+  | "files"
+  | "workflows"
+  | "reviews"
+  | "commits";
 
 /** What the window is told: which pull request, at which tab. */
 export interface PullRequestWindow {
@@ -230,10 +236,15 @@ export async function renderPullRequest(
   };
 
   // ─── Reviews ───────────────────────────────────────────────────────────
+  let reviewSlot: HTMLElement | undefined;
+  const refreshReviews = () => {
+    const slot = reviewSlot;
+    if (slot) void reviews(api, pr).then((node) => slot.replaceChildren(node));
+  };
   const reviewTab = () => {
-    const slot = stack(skeleton({ lines: 2 }));
-    void reviews(api, pr).then((node) => slot.replaceChildren(node));
-    return slot;
+    reviewSlot = stack(skeleton({ lines: 2 }));
+    refreshReviews();
+    return reviewSlot;
   };
 
   // ─── Commits ───────────────────────────────────────────────────────────
@@ -249,13 +260,22 @@ export async function renderPullRequest(
     });
 
   const count = (label: string, n: number) => (n ? `${label} · ${n}` : label);
+  if (view.tab === "files") host.setSize("xl");
   el.replaceChildren(
     tabs({
       label: `#${pr.number} ${withoutIssueKey(pr.title)}`,
       value: view.tab ?? (failed > 0 ? "workflows" : "overview"),
-      onChange: () => resetWorkflows?.(),
+      onChange: (tab) => {
+        resetWorkflows?.();
+        host.setSize(tab === "files" ? "xl" : null);
+      },
       tabs: [
         { id: "overview", label: t("prOverview"), content: overview },
+        {
+          id: "files",
+          label: t("reviewFiles"),
+          content: () => pullRequestFiles(api, pr, refreshReviews),
+        },
         {
           id: "workflows",
           label: count(t("workflowsTitle"), runs.length),

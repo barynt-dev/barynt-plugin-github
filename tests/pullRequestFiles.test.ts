@@ -1,0 +1,206 @@
+import { afterEach, beforeEach, expect, it } from "bun:test";
+import { createApi } from "@barynt/plugin-sdk";
+import { createTestHost } from "@barynt/plugin-sdk/testing";
+import { parseUnifiedDiff } from "@barynt/plugin-sdk/ui";
+import { Window } from "happy-dom";
+import type { PullRequest } from "../src/entries";
+import { pullRequestFiles } from "../src/pullRequestFiles";
+
+const globals = globalThis as { document?: unknown };
+let win: Window;
+beforeEach(() => {
+  win = new Window();
+  globals.document = win.document;
+});
+afterEach(async () => {
+  delete globals.document;
+  await win.happyDOM.close();
+});
+
+const patch =
+  "@@ -10,2 +13,2 @@\n-old\n+new\n context\n@@ -25 +27,0 @@\n-gone\n\\ No newline at end of file";
+const pr: PullRequest = {
+  kind: "pull_request",
+  repo: "acme/web",
+  number: 42,
+  title: "Update",
+  state: "open",
+  review: null,
+  url: null,
+  branch: null,
+  base: null,
+  author: null,
+  additions: 1,
+  deletions: 2,
+  at: "2026-11-28T10:00:00Z",
+};
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function view() {
+  let head = "head-before";
+  let submitted = 0;
+  const writes: unknown[] = [];
+  const host = createTestHost({
+    handlers: {
+      "net.fetch": (raw) => {
+        const request = raw as {
+          url: string;
+          method: string;
+          as?: string;
+          body?: string;
+        };
+        const url = new URL(request.url);
+        let data: unknown;
+        if (request.method === "POST") {
+          writes.push({ as: request.as, body: JSON.parse(request.body ?? "") });
+          data = {};
+        } else if (url.pathname.endsWith("/files")) {
+          data = [
+            {
+              filename: "src/change.ts",
+              status: "modified",
+              additions: 1,
+              deletions: 2,
+              patch,
+            },
+            {
+              filename: "asset.png",
+              status: "added",
+              additions: 0,
+              deletions: 0,
+            },
+          ];
+        } else if (url.pathname.endsWith("/comments")) {
+          data = [
+            {
+              id: 4,
+              path: "src/change.ts",
+              line: 10,
+              side: "LEFT",
+              body: "Existing comment",
+              user: { login: "alice" },
+              html_url: "https://github.com/acme/web/pull/42#discussion_r4",
+            },
+          ];
+        } else {
+          data = {
+            head: { sha: head },
+            base: { sha: "base" },
+            changed_files: 2,
+            state: "open",
+          };
+        }
+        return { status: 200, headers: {}, text: JSON.stringify(data) };
+      },
+    },
+  });
+  const root = pullRequestFiles(createApi(host), pr, () => submitted++);
+  document.body.append(root);
+  const byText = (label: string) =>
+    [...root.querySelectorAll("button")].find((b) => b.textContent === label);
+  return {
+    root,
+    byText,
+    writes,
+    submitted: () => submitted,
+    changeHead: () => {
+      head = "head-after";
+    },
+  };
+}
+
+it("parses old and new line numbers across hunks and keeps the no-newline marker", () => {
+  const hunks = parseUnifiedDiff(patch);
+  expect(hunks.map((hunk) => hunk.lines)).toEqual([
+    [
+      { kind: "removed", oldLine: 10, text: "old" },
+      { kind: "added", newLine: 13, text: "new" },
+      { kind: "context", oldLine: 11, newLine: 14, text: "context" },
+    ],
+    [
+      { kind: "removed", oldLine: 25, text: "gone" },
+      { kind: "note", text: "No newline at end of file" },
+    ],
+  ]);
+});
+
+it("shows split diffs, filters files and sends inline drafts with a personal review", async () => {
+  const { root, byText, writes, submitted } = view();
+  await settle();
+  expect(root.textContent).toContain("2 changed files");
+  expect(
+    root.querySelector(".bui-code-diff-annotation")?.textContent,
+  ).toContain("Existing comment");
+  byText("Split")?.click();
+  expect(
+    root.querySelector(".bui-code-diff-added")?.previousElementSibling
+      ?.textContent,
+  ).toContain("old");
+  root
+    .querySelector<HTMLButtonElement>('[aria-label="Comment on line 13"]')
+    ?.click();
+  const draft = root.querySelector<HTMLTextAreaElement>(
+    ".gh-review-detail textarea",
+  );
+  expect(draft).not.toBeNull();
+  if (draft) draft.value = "Could this use a clearer name?";
+  byText("Save draft comment")?.click();
+  expect(root.textContent).toContain("1 draft line comment");
+
+  const search = root.querySelector<HTMLInputElement>('input[type="search"]');
+  if (search) {
+    search.value = "asset";
+    search.dispatchEvent(new win.Event("input") as unknown as Event);
+  }
+  expect(root.querySelectorAll(".gh-review-file")).toHaveLength(1);
+  root.querySelector<HTMLButtonElement>(".gh-review-file")?.click();
+  expect(root.textContent).toContain("GitHub has no text diff for this file");
+
+  const review = root.querySelector<HTMLDetailsElement>(".gh-review-submit");
+  if (review) review.open = true;
+  const summary = review?.querySelector("textarea");
+  if (summary) {
+    summary.value = "One clarification";
+    summary.dispatchEvent(new win.Event("input") as unknown as Event);
+  }
+  byText("Submit to GitHub")?.click();
+  await settle();
+  expect(writes).toEqual([
+    {
+      as: "person",
+      body: {
+        event: "COMMENT",
+        body: "One clarification",
+        commit_id: "head-before",
+        comments: [
+          {
+            path: "src/change.ts",
+            line: 13,
+            side: "RIGHT",
+            body: "Could this use a clearer name?",
+          },
+        ],
+      },
+    },
+  ]);
+  expect(submitted()).toBe(1);
+  expect(root.textContent).toContain("Review submitted to GitHub");
+});
+
+it("preserves the review when the PR changes before submission", async () => {
+  const { root, byText, writes, changeHead } = view();
+  await settle();
+  const review = root.querySelector<HTMLDetailsElement>(".gh-review-submit");
+  if (review) review.open = true;
+  const select = review?.querySelector("select");
+  if (select) {
+    select.value = "APPROVE";
+    select.dispatchEvent(new win.Event("change") as unknown as Event);
+  }
+  changeHead();
+  byText("Submit to GitHub")?.click();
+  await settle();
+  expect(writes).toEqual([]);
+  expect(root.textContent).toContain("The pull request changed");
+  expect(byText("Submit to GitHub")?.disabled).toBe(true);
+});
