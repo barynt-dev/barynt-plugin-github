@@ -54,6 +54,7 @@ import {
   worst,
 } from "./stages";
 import { ago } from "./time";
+import { renderRun } from "./workflows";
 
 // Where an issue's work runs (BARY-238): its deployments by stage — the
 // project's, in its order — as a line of stops; with two services or more
@@ -527,6 +528,27 @@ const footOf = (actions: HTMLElement[]) => {
   return foot;
 };
 
+/** Older deployment entries may only have the GitHub Actions log link. */
+function deploymentRunId(repo: string, run: DeploymentRun): number | null {
+  if (run.runId) return run.runId;
+  if (!run.logUrl) return null;
+  try {
+    const url = new URL(run.logUrl);
+    const [, owner, name, id] =
+      url.pathname.match(/^\/([^/]+)\/([^/]+)\/actions\/runs\/(\d+)(?:\/|$)/) ??
+      [];
+    if (
+      url.origin !== "https://github.com" ||
+      `${owner}/${name}`.toLowerCase() !== repo.toLowerCase()
+    )
+      return null;
+    const runId = Number(id);
+    return Number.isSafeInteger(runId) && runId > 0 ? runId : null;
+  } catch {
+    return null;
+  }
+}
+
 /** One environment's window: what runs there, the approval it waits for,
  *  the workflow's jobs, the history; running it again, the app. */
 export async function renderDeployment(
@@ -539,10 +561,10 @@ export async function renderDeployment(
 ): Promise<void> {
   const data = await api.issueData.list([issueId]);
   const { deployments, commits } = sortEntries(data[issueId] ?? []);
-  const d = deployments.find(
+  const deployment = deployments.find(
     (x) => x.repo === view.repo && x.environment === view.environment,
   );
-  if (!d) {
+  if (!deployment) {
     el.replaceChildren(text({ text: t("deployGone"), tone: "subtle" }));
     return;
   }
@@ -555,13 +577,15 @@ export async function renderDeployment(
       host,
       onBack,
     );
+  const runId = deploymentRunId(deployment.repo, deployment);
+  const d = { ...deployment, runId };
+  const openWorkflow = (id: number, name: string) =>
+    void renderRun(api, el, { repo: d.repo, runId: id, name }, host, again);
+  const workflowName =
+    d.workflow ?? d.workflowFile ?? (runId ? `#${runId}` : "");
   const look = deploymentLook(d.state);
   const url = appUrl(d);
-  const by = [
-    d.workflow,
-    ago(d.at),
-    d.creator && t("deployBy", { name: d.creator }),
-  ]
+  const by = [ago(d.at), d.creator && t("deployBy", { name: d.creator })]
     .filter(Boolean)
     .join(" · ");
   const details = keyValue({
@@ -571,11 +595,22 @@ export async function renderDeployment(
         value: badge({ text: look.text, tone: look.tone }),
       },
       {
-        label: d.workflowFile
-          ? t("deployWorkflowFile")
-          : t("deployEnvironment"),
-        value: text({ text: d.workflowFile ?? d.environment, mono: true }),
+        label: t("deployEnvironment"),
+        value: text({ text: d.environment, mono: true }),
       },
+      ...(workflowName
+        ? [
+            {
+              label: t("deployWorkflowFile"),
+              value: runId
+                ? link({
+                    text: workflowName,
+                    onClick: () => openWorkflow(runId, workflowName),
+                  })
+                : workflowName,
+            },
+          ]
+        : []),
       ...(url
         ? [
             {
@@ -640,11 +675,19 @@ export async function renderDeployment(
       items: runs.map((r, i) => {
         const l = deploymentLook(r.state);
         const active = i === 0 && r.state === "success";
+        const id = deploymentRunId(d.repo, r);
         return {
           title: version(r, commits),
           icon: stateIcon(r.state),
           meta: ago(r.at),
-          ...(r.logUrl && { href: r.logUrl }),
+          ...(id
+            ? {
+                onClick: () =>
+                  openWorkflow(id, r.workflow ?? d.workflowFile ?? `#${id}`),
+              }
+            : r.logUrl
+              ? { href: r.logUrl }
+              : {}),
           aside: [
             badge({
               text: active ? t("deployActive") : l.text,
@@ -657,7 +700,6 @@ export async function renderDeployment(
   );
 
   const actions: HTMLElement[] = [];
-  const runId = d.runId;
   if (runId && d.state === "failure")
     actions.push(
       button({
@@ -688,7 +730,25 @@ export async function renderDeployment(
         },
       }),
     );
-  if (runId) actions.push(downloadRunLogs(api, d.repo, runId));
+  if (runId)
+    actions.push(
+      button({
+        label: t("workflowLogs"),
+        icon: "terminal",
+        variant: "secondary",
+        onClick: () =>
+          void renderWorkflowLogs(
+            api,
+            el,
+            d.repo,
+            runId,
+            workflowName,
+            `https://github.com/${d.repo}/actions/runs/${runId}`,
+            again,
+            host,
+          ),
+      }),
+    );
   if (d.logUrl)
     actions.push(
       button({
@@ -1163,18 +1223,13 @@ function downloadButton(
   });
 }
 
-function downloadRunLogs(
-  api: Api,
-  repo: string,
-  runId: number,
-  iconOnly = false,
-): HTMLElement {
+function downloadRunLogs(api: Api, repo: string, runId: number): HTMLElement {
   return button({
     label: t("allLogs"),
     icon: "download",
-    iconOnly,
-    variant: iconOnly ? "ghost" : "secondary",
-    size: iconOnly ? "sm" : undefined,
+    iconOnly: true,
+    variant: "ghost",
+    size: "sm",
     onClick: async () => {
       // GitHub issues a short-lived link on demand.
       const zip = await logDownloadUrl(api, repo, { runId });
@@ -1197,7 +1252,7 @@ export async function renderWorkflowLogs(
 ): Promise<void> {
   backTo(host, back);
   const label = t("workflowLogs");
-  const download = downloadRunLogs(api, repo, runId, true);
+  const download = downloadRunLogs(api, repo, runId);
   const rawLogs: { title: string; text: string }[] = [];
   const moreActions = () =>
     menuButton({

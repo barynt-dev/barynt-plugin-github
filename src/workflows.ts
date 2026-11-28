@@ -326,6 +326,7 @@ export async function renderRun(
   onBack?: () => void,
 ): Promise<void> {
   const pending = skeleton({ lines: 4 });
+  backTo(host, onBack);
   el.replaceChildren(pending);
   const run = await getRun(api, view.repo, view.runId);
   if (!pending.isConnected) return;
@@ -336,7 +337,6 @@ export async function renderRun(
     return;
   }
   const again = () => void renderRun(api, el, view, host, onBack);
-  backTo(host, onBack);
   const step = runStep(run);
   const look = runLook(run);
   const title = row(

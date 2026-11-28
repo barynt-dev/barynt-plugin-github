@@ -568,7 +568,7 @@ describe("the GitHub plugin", () => {
           ref: "main",
           sha: "bbb2222",
           url: null,
-          logUrl: null,
+          logUrl: "https://github.com/acme/web/actions/runs/60/job/123",
           at: "2026-11-19T10:00:00Z",
         },
       ],
@@ -578,14 +578,24 @@ describe("the GitHub plugin", () => {
         "i-1": [{ key: "d", value: deploy, updatedAt: deploy.at }],
       }),
       // The repository deploys to production too — not reached yet.
-      "net.fetch": (() => ({
-        status: 200,
-        headers: {},
-        text: JSON.stringify([
-          { environment: "production", production_environment: true },
-          { environment: "staging" },
-        ]),
-      })) as never,
+      "net.fetch": ((params: { url: string }) => {
+        const run = params.url.match(/\/actions\/runs\/(\d+)$/)?.[1];
+        const content = run
+          ? {
+              id: Number(run),
+              name: `Deploy run ${run}`,
+              status: "completed",
+              conclusion: "success",
+              path: ".github/workflows/deploy.yml",
+            }
+          : params.url.includes("/jobs?")
+            ? { jobs: [] }
+            : [
+                { environment: "production", production_environment: true },
+                { environment: "staging" },
+              ];
+        return { status: 200, headers: {}, text: JSON.stringify(content) };
+      }) as never,
     };
     const root = document.createElement("div") as unknown as HTMLElement;
     const host = createTestHost({
@@ -619,7 +629,9 @@ describe("the GitHub plugin", () => {
     ]);
 
     // The window: details, the history, and its buttons.
-    const inModal = document.createElement("div") as unknown as HTMLElement;
+    const modalRoot = document.createElement("div");
+    document.body.append(modalRoot);
+    const inModal = modalRoot as unknown as HTMLElement;
     const modalHost = createTestHost({
       root: inModal,
       context: {
@@ -629,13 +641,42 @@ describe("the GitHub plugin", () => {
       },
       handlers,
     });
-    await loadPlugin(GitHub, modalHost);
-    await new Promise((r) => setTimeout(r, 0));
-    expect(inModal.querySelectorAll(".bui-list-item")).toHaveLength(2);
-    expect(inModal.textContent).toContain("Deploy · ");
-    expect(
-      [...inModal.querySelectorAll(".bui-button")].map((b) => b.textContent),
-    ).toEqual(["Deploy again", "All logs (zip)", "On GitHub", "Open app"]);
+    const { unload } = await loadPlugin(GitHub, modalHost);
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    try {
+      await settle();
+      expect(inModal.querySelectorAll(".bui-list-item")).toHaveLength(2);
+      const workflow =
+        inModal.querySelector<HTMLButtonElement>("button.bui-link");
+      expect(workflow?.textContent).toBe("Deploy");
+      expect(
+        [...inModal.querySelectorAll(".bui-button")].map((b) => b.textContent),
+      ).toEqual(["Deploy again", "Entire run log", "On GitHub", "Open app"]);
+
+      workflow?.click();
+      await settle();
+      expect(inModal.textContent).toContain("Deploy run 70");
+      expect(modalHost.openedModals).toHaveLength(0);
+      expect(modalHost.back).toBeFunction();
+      modalHost.back?.();
+      await settle();
+
+      const previous = [
+        ...inModal.querySelectorAll<HTMLButtonElement>("button.bui-list-title"),
+      ].find((item) => item.textContent === "bbb2222");
+      expect(previous).toBeDefined();
+      previous?.click();
+      await settle();
+      expect(inModal.textContent).toContain("Deploy run 60");
+      modalHost.back?.();
+      await settle();
+      expect(inModal.querySelector("button.bui-link")?.textContent).toBe(
+        "Deploy",
+      );
+    } finally {
+      await unload();
+      modalRoot.remove();
+    }
   });
 
   it("with nothing linked, says where to start", async () => {
