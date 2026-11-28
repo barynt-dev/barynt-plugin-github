@@ -275,7 +275,16 @@ describe("the GitHub plugin", () => {
       expect(runLogs[0].querySelector('[role="log"]')?.textContent).toContain(
         "Build finished",
       );
-      expect(root.textContent).toContain("All logs (zip)");
+      expect(
+        root.querySelector(
+          'button[data-icon-only][aria-label="All logs (zip)"]',
+        ),
+      ).not.toBeNull();
+      expect(
+        root.querySelector(
+          'button[aria-label="More for this log"][aria-haspopup="menu"]',
+        ),
+      ).not.toBeNull();
       expect(host.openedModals).toHaveLength(0);
       expect(host.back).toBeFunction();
       host.back?.();

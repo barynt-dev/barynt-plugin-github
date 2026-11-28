@@ -253,6 +253,7 @@ const en = {
   logLarge:
     "This log is too big to show here — open it raw or download all logs.",
   copiedLog: "Log copied",
+  copyLogFailed: "Couldn’t copy the logs.",
   stagePreview: "Preview",
   stageTest: "Test",
   stageStaging: "Staging",
@@ -573,6 +574,7 @@ export const t = translator({
     logLarge:
       "Dieses Log ist zu groß für die Ansicht — öffne es als Raw-Log oder lade alle Logs herunter.",
     copiedLog: "Log kopiert",
+    copyLogFailed: "Die Logs konnten nicht kopiert werden.",
     stagePreview: "Preview",
     stageTest: "Test",
     stageStaging: "Staging",

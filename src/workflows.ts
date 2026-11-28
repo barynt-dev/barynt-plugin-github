@@ -426,6 +426,7 @@ export async function renderRun(
           run.repo,
           run.id,
           run.name,
+          runUrl,
           again,
           host,
         ),

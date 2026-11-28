@@ -1163,11 +1163,18 @@ function downloadButton(
   });
 }
 
-function downloadRunLogs(api: Api, repo: string, runId: number): HTMLElement {
+function downloadRunLogs(
+  api: Api,
+  repo: string,
+  runId: number,
+  iconOnly = false,
+): HTMLElement {
   return button({
     label: t("allLogs"),
     icon: "download",
-    variant: "secondary",
+    iconOnly,
+    variant: iconOnly ? "ghost" : "secondary",
+    size: iconOnly ? "sm" : undefined,
     onClick: async () => {
       // GitHub issues a short-lived link on demand.
       const zip = await logDownloadUrl(api, repo, { runId });
@@ -1184,15 +1191,48 @@ export async function renderWorkflowLogs(
   repo: string,
   runId: number,
   name: string,
+  runUrl: string,
   back: () => void,
   host: WindowHost,
 ): Promise<void> {
   backTo(host, back);
   const label = t("workflowLogs");
-  const heading = row(
-    sectionHeader({ title: label, meta: name }),
-    downloadRunLogs(api, repo, runId),
-  );
+  const download = downloadRunLogs(api, repo, runId, true);
+  const rawLogs: { title: string; text: string }[] = [];
+  const moreActions = () =>
+    menuButton({
+      label: t("logActions"),
+      items: [
+        ...(rawLogs.length
+          ? [
+              {
+                label: t("copyLog"),
+                icon: "copy" as const,
+                onClick: async () => {
+                  try {
+                    await navigator.clipboard.writeText(
+                      rawLogs
+                        .map(({ title, text }) => `--- ${title} ---\n${text}`)
+                        .join("\n\n"),
+                    );
+                    toast(t("copiedLog"));
+                  } catch {
+                    toast(t("copyLogFailed"), { tone: "danger" });
+                  }
+                },
+              },
+            ]
+          : []),
+        {
+          label: t("onGitHub"),
+          icon: "external-link",
+          onClick: () => void window.open(runUrl, "_blank", "noopener"),
+        },
+      ],
+    });
+  const more = moreActions();
+  const actions = row(download, more);
+  const heading = row(sectionHeader({ title: label, meta: name }), actions);
   heading.style.justifyContent = "space-between";
   const content = stack(skeleton({ lines: 4 }));
   el.replaceChildren(stack(heading, content));
@@ -1218,6 +1258,7 @@ export async function renderWorkflowLogs(
     for (const [index, log] of logs.entries()) {
       if (!("text" in log) || !log.text) continue;
       const job = batch[index];
+      rawLogs.push({ title: job.name, text: log.text });
       sections.push({
         title: job.name,
         state: jobStep(job.status, job.conclusion),
@@ -1227,6 +1268,7 @@ export async function renderWorkflowLogs(
       });
     }
   }
+  if (rawLogs.length) more.replaceWith(moreActions());
   content.replaceChildren(
     ...(sections.length < included.length || !sections.length
       ? [
