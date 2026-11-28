@@ -12,10 +12,12 @@ export const ago = (iso: string) => {
 };
 
 export const formatDateTime = (time: number) =>
-  new Intl.DateTimeFormat(currentLocale(), {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(time);
+  Number.isFinite(time)
+    ? new Intl.DateTimeFormat(currentLocale(), {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(time)
+    : "";
 
 export function pullRequestTimingText(pr: PullRequest): string {
   const start = Date.parse(pr.createdAt ?? "");

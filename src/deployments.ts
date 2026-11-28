@@ -53,7 +53,7 @@ import {
   stations,
   worst,
 } from "./stages";
-import { ago } from "./time";
+import { ago, formatDateTime } from "./time";
 import { renderRun } from "./workflows";
 
 // Where an issue's work runs (BARY-238): its deployments by stage — the
@@ -133,6 +133,11 @@ const ICON: Record<string, "eye" | "package" | "globe" | "rocket"> = {
   production: "rocket",
 };
 
+function deploymentUpdate(at: string): string {
+  const date = formatDateTime(Date.parse(at));
+  return date ? t("deployLastUpdate", { date }) : "";
+}
+
 /** One stop of the line: its state over its parts, what it says, where a
  *  click leads. */
 function stop(station: Station, open: Open): PipelineStation {
@@ -149,9 +154,6 @@ function stop(station: Station, open: Open): PipelineStation {
   const state = worst(parts.map((p) => p.state));
   const newest = station.deployments[0];
   const done = parts.filter((p) => p.state === "success").length;
-  const previews =
-    parts.length > 1 &&
-    parts.every((p) => !p.placed.service && !p.placed.region);
   const regions = parts.length > 1 && parts.every((p) => p.placed.region);
   const status =
     parts.length === 1
@@ -165,36 +167,28 @@ function stop(station: Station, open: Open): PipelineStation {
           ? t("deployWaiting")
           : state === "running"
             ? t("deployRunningOf", { done, all: parts.length })
-            : previews
-              ? t("deployNewestReady")
+            : state === "idle"
+              ? t("deployInactive")
               : regions
                 ? t("deployRegions", { done, all: parts.length })
                 : t("deployReadyOf", { done, all: parts.length });
-  const running = parts.find(
-    (p) => p.state === "running" || p.state === "pending",
-  );
-  const url = parts.map(appUrl).find(Boolean) ?? null;
+  const url =
+    parts.length === 1 && newest.state === "success" ? appUrl(newest) : null;
   return {
     label: stage.name,
     icon,
     state: STATION_STEP[state],
     status,
-    meta:
-      running && parts.length > 1
-        ? t("deployRunsAt", {
-            name:
-              running.placed.region ??
-              running.placed.service ??
-              running.environment,
-          })
-        : previews
-          ? `${newest.environment} · ${ago(newest.at)}`
-          : ago(newest.at),
-    ...(previews && { count: parts.length }),
-    ...(parts.length > 1 &&
-      !previews && {
-        segments: parts.map((p) => deploymentLook(p.state).step),
-      }),
+    meta: [
+      parts.length === 1 &&
+      newest.environment.toLowerCase() !== stage.name.toLowerCase()
+        ? newest.environment
+        : "",
+      deploymentUpdate(newest.at),
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    ...(parts.length > 1 && { count: parts.length }),
     ...(url && { link: { href: url, label: t("openApp") } }),
     onClick: () =>
       parts.length === 1
@@ -253,6 +247,7 @@ export async function deploymentParts(
       : pipeline({
           stations: list.map((s) => stop(s, open)),
           label: t("deployments"),
+          layout: "list",
         }),
   );
   if (services.length > 1)
@@ -274,7 +269,7 @@ export async function deploymentParts(
   // What needs someone: the first approval it waits for, the first failure.
   const waiting = visible.find((d) => d.state === "waiting");
   if (waiting)
-    parts.push(
+    parts.unshift(
       notice({
         tone: "warning",
         compact: true,
@@ -297,7 +292,7 @@ export async function deploymentParts(
     );
   const failed = visible.find((d) => d.state === "failure");
   if (failed)
-    parts.push(
+    parts.unshift(
       notice({
         tone: "danger",
         compact: true,
@@ -485,28 +480,34 @@ export async function renderStage(
   }
   host.setBack(null);
   const parts = partsOf(station);
-  const nav = navList({
-    items: parts.map((p) => ({
-      label: `${[
-        p.placed.service,
-        p.placed.region,
-        p.placed.service || p.placed.region ? null : p.environment,
-      ]
-        .filter(Boolean)
-        .join(" · ")} — ${deploymentLook(p.state).text} · ${ago(p.at)}`,
-      icon: stateIcon(p.state),
-      onClick: () =>
-        void renderDeployment(
-          api,
-          el,
-          issueId,
-          { repo: p.repo, environment: p.environment },
-          host,
-          () => void renderStage(api, el, issueId, view, host),
-        ),
-    })),
+  const multipleRepos = new Set(parts.map(({ repo }) => repo)).size > 1;
+  const environments = list({
+    items: parts.map((part) => {
+      const look = deploymentLook(part.state);
+      const url = part.state === "success" ? appUrl(part) : null;
+      return {
+        title: part.environment,
+        note: [multipleRepos ? part.repo : "", deploymentUpdate(part.at)]
+          .filter(Boolean)
+          .join(" · "),
+        icon: stateIcon(part.state),
+        aside: [
+          badge({ text: look.text, tone: look.tone }),
+          ...(url ? [link({ text: t("openApp"), href: url })] : []),
+        ],
+        onClick: () =>
+          void renderDeployment(
+            api,
+            el,
+            issueId,
+            { repo: part.repo, environment: part.environment },
+            host,
+            () => void renderStage(api, el, issueId, view, host),
+          ),
+      };
+    }),
   });
-  el.replaceChildren(stack(nav));
+  el.replaceChildren(environments);
 }
 
 /** A version as people read it: the short commit, and its message when
@@ -585,7 +586,10 @@ export async function renderDeployment(
     d.workflow ?? d.workflowFile ?? (runId ? `#${runId}` : "");
   const look = deploymentLook(d.state);
   const url = appUrl(d);
-  const by = [ago(d.at), d.creator && t("deployBy", { name: d.creator })]
+  const by = [
+    formatDateTime(Date.parse(d.at)),
+    d.creator && t("deployBy", { name: d.creator }),
+  ]
     .filter(Boolean)
     .join(" · ");
   const details = keyValue({
@@ -627,7 +631,7 @@ export async function renderDeployment(
         }),
       },
       { label: t("repository"), value: d.repo },
-      { label: t("deployStarted"), value: by },
+      { label: t("deployUpdated"), value: by },
     ],
   });
 
@@ -679,7 +683,7 @@ export async function renderDeployment(
         return {
           title: version(r, commits),
           icon: stateIcon(r.state),
-          meta: ago(r.at),
+          meta: formatDateTime(Date.parse(r.at)),
           ...(id
             ? {
                 onClick: () =>

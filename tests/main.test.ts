@@ -608,6 +608,9 @@ describe("the GitHub plugin", () => {
     });
     await loadPlugin(GitHub, host);
     await new Promise((r) => setTimeout(r, 0));
+    expect(
+      root.querySelector('.bui-pipeline[data-layout="list"]'),
+    ).not.toBeNull();
     const stops = [...root.querySelectorAll(".bui-station")];
     expect(
       stops.map((s) => s.querySelector(".bui-station-label")?.textContent),
@@ -619,6 +622,16 @@ describe("the GitHub plugin", () => {
     expect(
       stops[0].querySelector("a.bui-station-link")?.getAttribute("href"),
     ).toBe("https://staging.acme.dev/");
+    expect(stops[0].querySelector(".bui-station-link")?.textContent).toBe(
+      "Open app",
+    );
+    expect(stops[0].querySelector(".bui-station-meta")?.textContent).toContain(
+      "Updated",
+    );
+    expect(stops[1].querySelector("button, a")).toBeNull();
+    expect(stops[1].querySelector(".bui-station-status")?.textContent).toBe(
+      "Not deployed yet",
+    );
     (stops[0].querySelector("button") as HTMLButtonElement).click();
     expect(host.openedModals).toEqual([
       {
