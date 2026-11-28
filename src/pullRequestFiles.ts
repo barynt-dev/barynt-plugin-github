@@ -142,7 +142,7 @@ function renderFiles(
     files.find((file) => file.status === "modified" && file.patch) ??
     files.find((file) => file.patch) ??
     files[0];
-  let split = false;
+  let split = true;
   let statusFilter = "";
   let sort = "path";
   let viewer: ReturnType<typeof codeDiff> | undefined;
@@ -257,16 +257,18 @@ function renderFiles(
 
   const layoutMenu = menuButton({
     label: t("reviewDiffLayout"),
-    text: t("reviewDiffCompact"),
+    text: t("reviewSplit"),
     items: () => [
       {
-        label: t("reviewUnified"),
-        ...(!split && { icon: "check" as const }),
+        label: t("reviewDiffCompact"),
+        icon: "rows-2",
+        selected: !split,
         onClick: () => selectDiffLayout(false),
       },
       {
         label: t("reviewSplit"),
-        ...(split && { icon: "check" as const }),
+        icon: "columns-2",
+        selected: split,
         onClick: () => selectDiffLayout(true),
       },
     ],

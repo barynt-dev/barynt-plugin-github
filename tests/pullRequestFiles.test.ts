@@ -153,13 +153,15 @@ function view(
 }
 
 const byMenuText = (root: HTMLElement, label: string) =>
-  [...root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
-    (item) => item.textContent === label,
-  );
+  [
+    ...root.querySelectorAll<HTMLButtonElement>(
+      '[role="menuitem"], [role="menuitemradio"]',
+    ),
+  ].find((item) => item.textContent === label);
 
-function chooseSplit(root: HTMLElement) {
+function chooseLayout(root: HTMLElement, label: "Compact" | "Split") {
   root.querySelector<HTMLButtonElement>(".gh-review-layout-menu")?.click();
-  byMenuText(root, "Split")?.click();
+  byMenuText(root, label)?.click();
 }
 
 it("parses old and new line numbers across hunks and keeps the no-newline marker", () => {
@@ -200,8 +202,7 @@ it("shows split diffs, filters files and sends inline drafts with a personal rev
   expect(
     root.querySelector(".bui-code-diff-annotation")?.textContent,
   ).toContain("Existing comment");
-  chooseSplit(root);
-  await settle();
+  expect(root.querySelector(".bui-code-diff-versions")).not.toBeNull();
   expect(
     root.querySelector(".bui-code-diff-added")?.previousElementSibling
       ?.textContent,
@@ -271,8 +272,18 @@ it("opens complete revisions and searches beyond the diff context", async () => 
     ".bui-input-frame .gh-review-search-actions",
   );
   expect(searchActions?.hidden).toBe(true);
-  chooseSplit(root);
-  await settle();
+  const layout = root.querySelector<HTMLButtonElement>(
+    ".gh-review-layout-menu",
+  );
+  expect(layout?.textContent).toBe("Split");
+  layout?.click();
+  const compact = byMenuText(root, "Compact");
+  const split = byMenuText(root, "Split");
+  expect(compact?.getAttribute("aria-checked")).toBe("false");
+  expect(split?.getAttribute("aria-checked")).toBe("true");
+  expect(compact?.querySelectorAll("svg")).toHaveLength(1);
+  expect(split?.querySelectorAll("svg")).toHaveLength(2);
+  split?.click();
   expect(byText("Full file")).toBeUndefined();
   const diff = root.querySelector(".bui-code-diff");
   expect(diff?.querySelector("thead")?.textContent).toBe("BeforeAfter");
@@ -323,6 +334,7 @@ it("filters file statuses and sorts by number of changes", async () => {
 it("shows both paths for a rename in the compact and split views", async () => {
   const { root } = view(true);
   await settle();
+  chooseLayout(root, "Compact");
   root
     .querySelector<HTMLButtonElement>('.gh-review-file[data-status="renamed"]')
     ?.click();
@@ -336,7 +348,7 @@ it("shows both paths for a rename in the compact and split views", async () => {
   ).toEqual(["notes", "guides"]);
   expect(root.textContent).toContain("Moved");
   expect(root.textContent).toContain("File contents unchanged.");
-  chooseSplit(root);
+  chooseLayout(root, "Split");
   await settle();
   const headers = root.querySelectorAll(".bui-code-diff-versions th");
   expect([...headers].map((th) => th.textContent)).toEqual([
