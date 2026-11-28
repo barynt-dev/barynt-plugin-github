@@ -9,11 +9,11 @@ import {
   diffStat,
   heading,
   icon,
-  keyValue,
   link,
   menuButton,
   notice,
   parseUnifiedDiff,
+  pathChange,
   row,
   segmentedControl,
   select,
@@ -617,9 +617,17 @@ function renderFiles(
       file.status === "renamed" && !file.additions && !file.deletions;
     const { name, folder } = filePath(file.filename);
     const state = fileStatus[file.status as keyof typeof fileStatus];
+    const moved =
+      file.status === "renamed" &&
+      previousPath &&
+      filePath(previousPath).name === name;
     const title = row(
       heading({ text: name, level: 4 }),
-      state && badge({ text: t(state.label), tone: state.tone }),
+      state &&
+        badge({
+          text: t(moved ? "reviewMoved" : state.label),
+          tone: state.tone,
+        }),
     );
     title.title = file.filename;
     const identity = stack(
@@ -851,32 +859,29 @@ function renderFiles(
             n + Number(line.kind === "added" || line.kind === "removed"),
           0,
         );
-      const paths =
+      const unchanged = () =>
+        text({
+          text: t("reviewContentUnchanged"),
+          tone: "subtle",
+          size: "sm",
+        });
+      const pathSummary =
         previousPath &&
         (!split || !hunks.length) &&
-        keyValue({
-          items: [
-            {
-              label: t("reviewBefore"),
-              value: text({ text: previousPath, mono: true, inline: true }),
-            },
-            {
-              label: t("reviewAfter"),
-              value: text({ text: file.filename, mono: true, inline: true }),
-            },
-          ],
-        });
-      if (paths) paths.classList.add("gh-review-rename-paths");
+        stack(
+          pathChange({
+            before: previousPath,
+            after: file.filename,
+            beforeLabel: t("reviewBefore"),
+            afterLabel: t("reviewAfter"),
+          }),
+          pathOnly && unchanged(),
+        );
+      if (pathSummary) pathSummary.classList.add("gh-review-rename-paths");
       body.replaceChildren(
-        ...(paths ? [paths] : []),
-        ...(pathOnly && (hunks.length || sourceNotice)
-          ? [
-              text({
-                text: t("reviewContentUnchanged"),
-                tone: "subtle",
-                size: "sm",
-              }),
-            ]
+        ...(pathSummary ? [pathSummary] : []),
+        ...(pathOnly && !pathSummary && (hunks.length || sourceNotice)
+          ? [unchanged()]
           : []),
         editor,
         ...(sourceNotice
@@ -892,7 +897,10 @@ function renderFiles(
                 }),
               ]
             : []),
-        ...(!sourceNotice || hunks.length ? [diff] : []),
+        ...((!sourceNotice || hunks.length) &&
+        !(pathOnly && pathSummary && !hunks.length)
+          ? [diff]
+          : []),
       );
       if (viewer) {
         viewer.scrollTop = position.scroll ?? 0;

@@ -197,6 +197,7 @@ const en = {
   reviewModified: "Modified",
   reviewRemoved: "Deleted",
   reviewRenamed: "Renamed",
+  reviewMoved: "Moved",
   reviewOnlyRenamed: "Only the file path changed. The contents are unchanged.",
   reviewContentUnchanged: "File contents unchanged.",
   reviewNoPatch: "GitHub has no text diff for this file.",
@@ -589,6 +590,7 @@ export const t = translator({
     reviewModified: "Geändert",
     reviewRemoved: "Gelöscht",
     reviewRenamed: "Umbenannt",
+    reviewMoved: "Verschoben",
     reviewOnlyRenamed:
       "Nur der Pfad hat sich geändert. Der Dateiinhalt ist unverändert.",
     reviewContentUnchanged: "Dateiinhalt unverändert.",

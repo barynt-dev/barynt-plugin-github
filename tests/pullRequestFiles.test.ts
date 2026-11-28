@@ -300,10 +300,16 @@ it("shows both paths for a rename in the compact and split views", async () => {
   root
     .querySelector<HTMLButtonElement>('.gh-review-file[data-status="renamed"]')
     ?.click();
-  expect(root.querySelector(".gh-review-rename-paths")?.textContent).toBe(
-    "Beforedocs/notes/setup.mdAfterdocs/guides/setup.md",
+  expect(root.querySelector(".bui-path-change-parent")?.textContent).toBe(
+    "docs/",
   );
-  expect(root.textContent).toContain("The contents are unchanged.");
+  expect(
+    [...root.querySelectorAll(".bui-path-change-changed")].map(
+      (segment) => segment.textContent,
+    ),
+  ).toEqual(["notes", "guides"]);
+  expect(root.textContent).toContain("Moved");
+  expect(root.textContent).toContain("File contents unchanged.");
   byText("Split")?.click();
   await settle();
   const headers = root.querySelectorAll(".bui-code-diff-versions th");
