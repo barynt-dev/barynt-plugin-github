@@ -260,6 +260,16 @@ describe("the GitHub plugin", () => {
       const runUrl = "https://github.com/acme/web/actions/runs/42";
       const runLink = () => root.querySelector(`a[href="${runUrl}"]`);
       expect(runLink()?.textContent).toBe("#12");
+      expect(root.querySelectorAll(".bui-logstep")).toHaveLength(0);
+      expect(
+        host.calls.some(
+          ({ method, params }) =>
+            method === "net.fetch" &&
+            (params as { url: string }).url.endsWith("/logs"),
+        ),
+      ).toBe(false);
+      press("Entire run log");
+      await settle();
       const runLogs = root.querySelectorAll("details.bui-logstep[open]");
       expect(runLogs).toHaveLength(3);
       expect(runLogs[0].querySelector('[role="log"]')?.textContent).toContain(
@@ -267,6 +277,10 @@ describe("the GitHub plugin", () => {
       );
       expect(root.textContent).toContain("All logs (zip)");
       expect(host.openedModals).toHaveLength(0);
+      expect(host.back).toBeFunction();
+      host.back?.();
+      await settle();
+      expect(root.querySelectorAll(".bui-logstep")).toHaveLength(0);
       press("Build job");
       await settle();
       expect(runLink()?.textContent).toBe("#12");

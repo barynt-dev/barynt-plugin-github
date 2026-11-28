@@ -894,18 +894,13 @@ export async function jobsBox(
   back: () => void,
   slot: HTMLElement,
   host: WindowHost,
-  options: {
-    expandedGroups?: Map<string, boolean>;
-    onJobs?: (jobs: Job[] | undefined) => void;
-  } = {},
+  expandedGroups = new Map<string, boolean>(),
 ): Promise<void> {
-  const { expandedGroups = new Map<string, boolean>(), onJobs } = options;
   // Jobs the run skipped (`if:` false) aren't part of it.
   const jobs = (await runJobs(api, d.repo, runId))?.filter(
     (j) => j.conclusion !== "skipped",
   );
   if (!slot.isConnected) return;
-  onJobs?.(jobs);
   if (!jobs) {
     slot.replaceChildren(
       text({ text: t("jobsUnavailable"), tone: "subtle", size: "sm" }),
@@ -961,10 +956,17 @@ export async function jobsBox(
   if (jobs.some((j) => j.status !== "completed"))
     setTimeout(() => {
       if (slot.isConnected)
-        void jobsBox(api, el, d, runId, false, back, slot, host, {
+        void jobsBox(
+          api,
+          el,
+          d,
+          runId,
+          false,
+          back,
+          slot,
+          host,
           expandedGroups,
-          onJobs,
-        });
+        );
     }, POLL_MS);
 }
 
@@ -1178,27 +1180,33 @@ function downloadRunLogs(api: Api, repo: string, runId: number): HTMLElement {
 /** Shows the logs for a single workflow run, grouped by job. */
 export async function renderWorkflowLogs(
   api: Api,
-  slot: HTMLElement,
+  el: HTMLElement,
   repo: string,
   runId: number,
-  jobs: Job[] | undefined,
+  name: string,
+  back: () => void,
+  host: WindowHost,
 ): Promise<void> {
+  backTo(host, back);
   const label = t("workflowLogs");
   const heading = row(
-    sectionHeader({ title: label, size: "sm", icon: "terminal" }),
+    sectionHeader({ title: label, meta: name }),
     downloadRunLogs(api, repo, runId),
   );
   heading.style.justifyContent = "space-between";
   const content = stack(skeleton({ lines: 4 }));
-  slot.replaceChildren(heading, content);
+  el.replaceChildren(stack(heading, content));
 
+  const jobs = await runJobs(api, repo, runId);
+  if (!content.isConnected) return;
   if (!jobs) {
     content.replaceChildren(
       notice({ text: t("jobsUnavailable"), tone: "info" }),
     );
     return;
   }
-  const finished = jobs.filter((job) => job.status === "completed");
+  const included = jobs.filter((job) => job.conclusion !== "skipped");
+  const finished = included.filter((job) => job.status === "completed");
   const sections: LogSection[] = [];
   // Limit parallel requests and stop fetching when the user leaves the view.
   for (let start = 0; start < finished.length; start += 4) {
@@ -1220,7 +1228,7 @@ export async function renderWorkflowLogs(
     }
   }
   content.replaceChildren(
-    ...(sections.length < jobs.length || !sections.length
+    ...(sections.length < included.length || !sections.length
       ? [
           notice({
             text: t(

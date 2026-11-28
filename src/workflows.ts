@@ -413,26 +413,30 @@ export async function renderRun(
   const foot = row(...actions);
   foot.style.justifyContent = "flex-end";
   foot.style.flexWrap = "wrap";
-  const logs = stack(skeleton({ lines: 4 }));
-  logs.style.gap = "0.5rem";
-  const body = stack(head, logs, jobs, ...(actions.length ? [foot] : []));
+  const header = row(
+    head,
+    button({
+      label: t("workflowLogs"),
+      icon: "terminal",
+      size: "sm",
+      onClick: () =>
+        void renderWorkflowLogs(
+          api,
+          el,
+          run.repo,
+          run.id,
+          run.name,
+          again,
+          host,
+        ),
+    }),
+  );
+  header.style.justifyContent = "space-between";
+  const body = stack(header, jobs, ...(actions.length ? [foot] : []));
   body.style.gap = "0.875rem";
   body.style.padding = "0.25rem 0";
   el.replaceChildren(body);
-
-  let shownJobs: string | undefined;
-  void jobsBox(api, el, asRun, run.id, false, again, jobs, host, {
-    onJobs: (current) => {
-      const finished = current?.filter((job) => job.status === "completed");
-      const key = JSON.stringify([
-        current?.length,
-        finished?.map(({ id }) => id),
-      ]);
-      if (key === shownJobs) return;
-      shownJobs = key;
-      void renderWorkflowLogs(api, logs, run.repo, run.id, current);
-    },
-  });
+  void jobsBox(api, el, asRun, run.id, false, again, jobs, host);
 }
 
 // ─── Starting a workflow ─────────────────────────────────────────────────────
