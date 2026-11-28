@@ -204,31 +204,41 @@
         "id": "create-branch",
         "title": "Create branch",
         "icon": "lucide:git-branch",
+        "menuGroup": "development",
+        "external": false,
         "where": ["issueMenu", "cardMenu", "commandPalette"]
       },
       {
         "id": "copy-branch-name",
         "title": "Copy branch name",
         "icon": "lucide:git-branch",
+        "menuGroup": "development",
+        "external": false,
         "where": ["issueMenu", "cardMenu", "commandPalette"]
       },
       {
         "id": "open-pull-request",
         "title": "Open pull request",
         "icon": "lucide:git-pull-request",
+        "menuGroup": "development",
+        "external": true,
         "where": ["issueMenu", "commandPalette"]
       },
       {
         "id": "run-workflow",
         "title": "Run workflow",
         "icon": "lucide:play",
+        "menuGroup": "development",
+        "external": false,
         "where": ["issueMenu", "commandPalette"]
       },
       {
         "id": "create-pull-request",
         "title": "Create pull request",
         "icon": "lucide:git-pull-request",
-        "where": []
+        "menuGroup": "development",
+        "external": true,
+        "where": ["issueMenu"]
       },
       {
         "id": "rename-branch",

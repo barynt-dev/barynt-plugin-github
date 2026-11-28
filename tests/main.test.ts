@@ -217,6 +217,95 @@ describe("the GitHub plugin", () => {
     expect(noToken.root.textContent).toContain("or keep your own token");
   });
 
+  it("loads workflow inputs for the issue branch before dispatching", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const requests: { url: string; method: string; body?: string }[] = [];
+    const yaml =
+      "on:\n  workflow_dispatch:\n    inputs:\n      seed:\n        type: string\n        required: true\n";
+    const host = createTestHost({
+      root,
+      context: {
+        slot: { kind: "issuePanel", id: "development" },
+        issueId: "i-1",
+        modal: { view: "start" },
+      },
+      handlers: {
+        "issues.get": () =>
+          ({ id: "i-1", ref: "WEB-1", title: "Build" }) as never,
+        "issueData.list": () => ({
+          "i-1": [
+            {
+              key: "branch",
+              updatedAt: "2026-11-19T10:00:00Z",
+              value: {
+                kind: "branch",
+                name: "feature/build",
+                repo: "acme/web",
+                deleted: false,
+                at: "2026-11-19T10:00:00Z",
+              },
+            },
+          ],
+        }),
+        "settings.get": () => ({
+          repositories: ["acme/web"],
+          deployments: { workflows: [{ workflow: "build.yml", start: true }] },
+        }),
+        "net.fetch": (params) => {
+          const request = params as (typeof requests)[number];
+          requests.push(request);
+          return request.method === "POST"
+            ? { status: 204, headers: {}, text: "" }
+            : {
+                status: 200,
+                headers: {},
+                text: JSON.stringify(
+                  request.url.includes("/contents/")
+                    ? { content: btoa(yaml) }
+                    : { environments: [] },
+                ),
+              };
+        },
+      },
+    });
+    const { unload } = await loadPlugin(GitHub, host);
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    try {
+      await settle();
+      expect(
+        requests.some(({ url }) =>
+          url.endsWith("/build.yml?ref=feature%2Fbuild"),
+        ),
+      ).toBe(true);
+      const input = [...root.querySelectorAll<HTMLInputElement>("input")].find(
+        ({ value }) => value === "",
+      );
+      expect(input).toBeDefined();
+      if (!input) return;
+      input.value = "sample";
+      [...root.querySelectorAll("button")]
+        .find((button) => button.textContent === "Start")
+        ?.click();
+      await settle();
+      expect(requests.filter(({ method }) => method === "POST")).toHaveLength(
+        1,
+      );
+      expect(
+        JSON.parse(
+          requests.find(({ method }) => method === "POST")?.body ?? "{}",
+        ),
+      ).toEqual({
+        ref: "feature/build",
+        inputs: { seed: "sample" },
+      });
+      expect(host.closedModals).toBe(1);
+    } finally {
+      await unload();
+      root.remove();
+    }
+  });
+
   it("returns to the workflow list when reselecting the tab or switching back", async () => {
     const root = document.createElement("div");
     document.body.append(root);

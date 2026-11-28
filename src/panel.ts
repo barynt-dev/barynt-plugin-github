@@ -22,7 +22,7 @@ import {
   text,
   userNote,
 } from "@barynt/plugin-sdk/ui";
-import { branchChoice, runWorkflowAction } from "./actions";
+import { branchChoice } from "./actions";
 import { deploymentParts } from "./deployments";
 import {
   type BranchRow,
@@ -497,43 +497,6 @@ export async function renderDevelopment(
       },
     }),
   );
-
-  // The project's workflow, on the issue's branch (GitHub Actions).
-  if (dev.branches.length > 0) {
-    const { workflow } = await branchSettings(api).catch(() => ({
-      workflow: null,
-    }));
-    if (workflow) {
-      const status = stack();
-      parts.push(
-        row(
-          button({
-            label: t("runWorkflow"),
-            icon: "play",
-            size: "sm",
-            variant: "secondary",
-            onClick: async () => {
-              const result = await runWorkflowAction(api, issueId);
-              status.replaceChildren(
-                notice({
-                  text: result.message ?? t("done"),
-                  tone: result.tone === "success" ? "success" : "warning",
-                }),
-              );
-            },
-          }),
-          text({
-            text: workflow,
-            mono: true,
-            size: "xs",
-            tone: "subtle",
-            inline: true,
-          }),
-        ),
-        status,
-      );
-    }
-  }
 
   // Pull requests and commits show before there are any: "+" opens
   // GitHub's page to create one (the `create-pull-request` action). The

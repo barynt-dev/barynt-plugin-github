@@ -6,7 +6,6 @@ import {
   deleteBranchAction,
   openPullRequestAction,
   renameBranchAction,
-  runWorkflowAction,
 } from "./actions";
 import {
   configOf,
@@ -188,7 +187,14 @@ export default class GitHub extends Plugin {
     });
     this.registerAction({
       id: "run-workflow",
-      run: onIssue((id) => runWorkflowAction(this.api, id)),
+      run: onIssue(async () => ({
+        dialog: {
+          panel: "development",
+          view: "start",
+          title: t("startWorkflowTitle"),
+          size: "md",
+        },
+      })),
     });
   }
 }

@@ -499,12 +499,22 @@ export async function renderStart(
     string,
     unknown
   >;
-  const repos = Array.isArray(values.repositories)
-    ? (values.repositories as string[])
+  const configuredRepos = Array.isArray(values.repositories)
+    ? values.repositories.filter(
+        (value): value is string => typeof value === "string",
+      )
     : [];
+  const repos = [
+    ...new Set([...branches.map((branch) => branch.repo), ...configuredRepos]),
+  ];
   const allowed = config.workflows.filter(
     (w) => w.start && (w.startBy !== "managers" || me?.canManage),
   );
+  // Older projects can still have a single workflow in their Actions settings.
+  const legacy =
+    typeof values.workflow === "string" ? values.workflow.trim() : "";
+  if (legacy && !config.workflows.some((w) => w.workflow === legacy))
+    allowed.push({ workflow: legacy, start: true });
   if (!allowed.length || !issue) {
     el.replaceChildren(
       notice({ tone: "info", text: t("noStartableWorkflows") }),
@@ -514,20 +524,51 @@ export async function renderStart(
 
   let workflow = allowed[0];
   let repo = branches[0]?.repo ?? repos[0] ?? "";
+  let branchTimer: ReturnType<typeof setTimeout> | undefined;
   const branchField = textField({
     label: t("branch"),
     value: branches[0]?.name ?? "",
     hint: t("branchOfIssue"),
+    onInput: () => {
+      start.disabled = true;
+      clearTimeout(branchTimer);
+      branchTimer = setTimeout(() => {
+        if (formSlot.isConnected) void drawInputs();
+      }, 300);
+    },
   });
   const formSlot = stack();
   let fields: { input: WorkflowInput; field: Field<string | boolean> }[] = [];
 
   const drawInputs = async () => {
-    formSlot.replaceChildren(skeleton({ lines: 3 }));
+    clearTimeout(branchTimer);
+    start.disabled = true;
+    fields = [];
+    const ref = branchField.value.trim();
+    const selected = workflow;
+    const repository = repo;
+    if (!ref || !repository) {
+      formSlot.replaceChildren(
+        notice({
+          tone: "info",
+          compact: true,
+          text: t("inputRequired", { name: t(ref ? "repository" : "branch") }),
+        }),
+      );
+      return;
+    }
+    const loading = skeleton({ lines: 3 });
+    formSlot.replaceChildren(loading);
     const [inputs, environments] = await Promise.all([
-      workflowInputs(api, repo, workflow.workflow),
-      repoEnvironmentNames(api, repo).catch(() => []),
+      workflowInputs(api, repository, selected.workflow, ref),
+      repoEnvironmentNames(api, repository).catch(() => []),
     ]);
+    if (
+      loading.parentNode !== formSlot ||
+      ref !== branchField.value.trim() ||
+      !formSlot.isConnected
+    )
+      return;
     if (inputs === null) {
       formSlot.replaceChildren(
         notice({
@@ -536,11 +577,10 @@ export async function renderStart(
           text: t("workflowNoDispatch", { workflow: workflow.workflow }),
         }),
       );
-      fields = [];
       return;
     }
     fields = inputs.map((input) => {
-      const preset = workflow.prefill?.[input.name];
+      const preset = selected.prefill?.[input.name];
       const initial = preset
         ? fillTemplate(preset, issue, branchField.value)
         : input.default;
@@ -594,6 +634,7 @@ export async function renderStart(
         ? fields.map((f) => f.field.el)
         : [text({ text: t("workflowNoInputs"), tone: "subtle", size: "sm" })]),
     );
+    start.disabled = false;
   };
 
   const workflowPick = select({
@@ -613,6 +654,8 @@ export async function renderStart(
           value: repo,
           onChange: (v) => {
             repo = v;
+            branchField.value =
+              branches.find((branch) => branch.repo === repo)?.name ?? "";
             void drawInputs();
           },
         })
@@ -634,7 +677,9 @@ export async function renderStart(
         return;
       }
       const inputs = Object.fromEntries(
-        fields.map((f) => [f.input.name, String(f.field.value)]),
+        fields
+          .filter((f) => f.field.value !== "")
+          .map((f) => [f.input.name, String(f.field.value)]),
       );
       try {
         const as = await dispatchWorkflow(

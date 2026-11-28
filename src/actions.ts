@@ -14,7 +14,6 @@ import {
   deleteBranch,
   proposedName,
   renameBranch,
-  runWorkflow,
 } from "./github";
 import { t } from "./i18n";
 
@@ -192,40 +191,9 @@ export async function openPullRequestAction(
   api: Api,
   issueId: string,
 ): Promise<ActionResult> {
-  const { branch, openPr } = await knownBranch(api, issueId);
+  const { openPr } = await knownBranch(api, issueId);
   if (openPr?.url) return { open: openPr.url };
-  if (!branch)
-    return {
-      message: t("noBranchYet"),
-      tone: "warning",
-    };
-  const issue = await api.issues.get(issueId);
-  return {
-    open: compareUrl(branch.repo, branch.name, `${issue.ref}: ${issue.title}`),
-  };
-}
-
-/** Starts the project's workflow on the issue's branch (GitHub Actions). */
-export async function runWorkflowAction(
-  api: Api,
-  issueId: string,
-): Promise<ActionResult> {
-  try {
-    const { workflow } = await branchSettings(api);
-    if (!workflow) return { message: t("pickWorkflow"), tone: "warning" };
-    const { branch } = await knownBranch(api, issueId);
-    if (!branch) return { message: t("noBranchYet"), tone: "warning" };
-    await runWorkflow(api, branch.repo, branch.name, workflow);
-    return {
-      message: t("workflowStarted", { workflow, branch: branch.name }).slice(
-        0,
-        120,
-      ),
-      tone: "success",
-    };
-  } catch (error) {
-    return explain(error);
-  }
+  return { message: t("noOpenPullRequest"), tone: "warning" };
 }
 
 /** A branch as a panel row hands it to its actions: `repo:name` — a

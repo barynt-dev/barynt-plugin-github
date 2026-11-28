@@ -123,15 +123,12 @@ const en = {
   moreComments_other: "All {count} comments on GitHub",
 
   // GitHub Actions (BARY-238)
-  pickWorkflow:
-    "Name a workflow in the project's settings → Plugins → GitHub first.",
-  workflowStarted: "{workflow} started on {branch}.",
+  noOpenPullRequest: "This issue has no open pull request.",
   workflowNotFound: "GitHub doesn't know the workflow {workflow} in {repo}.",
   workflowNoDispatch:
     "{workflow} can't be started by hand — it needs `on: workflow_dispatch`.",
   workflowNoRight:
     "No right to start workflows — the GitHub App needs Actions: write.",
-  runWorkflow: "Run workflow",
 
   // Deployments
   deployments: "Deployments",
@@ -450,15 +447,12 @@ export const t = translator({
     moreComments_one: "1 Kommentar auf GitHub",
     moreComments_other: "Alle {count} Kommentare auf GitHub",
 
-    pickWorkflow:
-      "Trage zuerst einen Workflow in den Projekteinstellungen → Plugins → GitHub ein.",
-    workflowStarted: "{workflow} auf {branch} gestartet.",
+    noOpenPullRequest: "Für dieses Issue gibt es keinen offenen Pull Request.",
     workflowNotFound: "GitHub kennt den Workflow {workflow} in {repo} nicht.",
     workflowNoDispatch:
       "{workflow} lässt sich nicht von Hand starten – er braucht `on: workflow_dispatch`.",
     workflowNoRight:
       "Keine Rechte, Workflows zu starten – die GitHub App braucht Actions: write.",
-    runWorkflow: "Workflow starten",
 
     deployments: "Deployments",
     deployFailed: "Fehlgeschlagen",
