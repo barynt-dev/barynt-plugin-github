@@ -553,7 +553,11 @@ export async function renderDevelopment(
   const withRepo = new Set(dev.pullRequests.map((p) => p.pr.repo)).size > 1;
   const descriptions = new Map<PullRequest, HTMLElement>();
   const describe = (pr: PullRequest) => {
-    const description = text({ text: pullRequestTimingText(pr) });
+    const description = text({
+      text: pullRequestTimingText(pr),
+      size: "xs",
+      tone: "subtle",
+    });
     description.hidden = !description.textContent;
     descriptions.set(pr, description);
     return description;
