@@ -5,6 +5,7 @@ import { parseUnifiedDiff } from "@barynt/plugin-sdk/ui";
 import { Window } from "happy-dom";
 import type { PullRequest } from "../src/entries";
 import { pullRequestFiles } from "../src/pullRequestFiles";
+import { fileReference } from "../src/reviewReferences";
 
 const globals = globalThis as { document?: unknown };
 let win: Window;
@@ -39,6 +40,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 function view(
   withRename = false,
   saved?: { revision: string; files: string[] },
+  draft = false,
 ) {
   let head = "head-before";
   let submitted = 0;
@@ -158,6 +160,7 @@ function view(
             base: { sha: "base" },
             changed_files: withRename ? 3 : 2,
             state: "open",
+            draft,
           };
         }
         return { status: 200, headers: {}, text: JSON.stringify(data) };
@@ -638,36 +641,36 @@ it("formats review text and links a renamed file's previous Markdown lines", asy
   area.setSelectionRange(0, 5);
   review.querySelector<HTMLButtonElement>('button[aria-label="Bold"]')?.click();
   expect(area.value).toBe("**Check** ");
-  area.setSelectionRange(area.value.length, area.value.length);
-  byText("Link code", review)?.click();
-  byText("Choose file", review)?.click();
-  const renamed = [
-    ...review.querySelectorAll<HTMLElement>('[role="option"]'),
-  ].find((item) => item.textContent === "docs/guides/setup.md");
-  renamed?.click();
-  const side = review.querySelector<HTMLSelectElement>(
-    ".gh-review-reference-panel select",
-  );
-  if (!side) throw new Error("Missing version picker");
-  side.value = "old";
-  const lines = review.querySelector<HTMLInputElement>(
-    '.gh-review-reference-panel input[placeholder="12–18"]',
-  );
-  if (!lines) throw new Error("Missing line range");
-  lines.value = "18-12";
-  lines.dispatchEvent(new win.Event("input") as unknown as Event);
-  expect(byText("Insert reference", review)?.disabled).toBe(true);
-  lines.value = "12-18";
-  lines.dispatchEvent(new win.Event("input") as unknown as Event);
-  byText("Insert reference", review)?.click();
-  await settle();
+  expect(byText("Link code", review)).toBeUndefined();
   const href =
     "https://github.com/acme/web/blob/merge-base/docs/notes/setup.md?plain=1#L12-L18";
+  area.value += fileReference("acme/web", "merge-base", "docs/notes/setup.md", {
+    from: 12,
+    to: 18,
+  });
   expect(area.value).toBe(`**Check** [docs/notes/setup.md:12–18](${href})`);
   byText("Preview", review)?.click();
   expect(review.querySelector(".bui-markdown a")?.getAttribute("href")).toBe(
     href,
   );
+});
+
+it("skips the outcome picker and submits a comment for draft pull requests", async () => {
+  const { byText, writes } = view(false, undefined, true);
+  await settle();
+  byText("Submit review")?.click();
+  const review = document.querySelector<HTMLDialogElement>("dialog[open]");
+  if (!review) throw new Error("Missing review dialog");
+  expect(review.querySelector(".gh-review-outcome")).toBeNull();
+  const area = review.querySelector("textarea");
+  if (!area) throw new Error("Missing summary");
+  area.value = "Draft feedback";
+  area.dispatchEvent(new win.Event("input") as unknown as Event);
+  byText("Submit to GitHub", review)?.click();
+  await settle();
+  expect(writes).toMatchObject([
+    { body: { event: "COMMENT", body: "Draft feedback" } },
+  ]);
 });
 
 it("inserts a permalink to the current line directly from its comment editor", async () => {

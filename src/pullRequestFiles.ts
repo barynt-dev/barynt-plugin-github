@@ -54,7 +54,7 @@ import {
   fileReference,
   type LineRange,
   type ReferenceSide,
-  reviewReferenceControl,
+  reviewReferencePicker,
 } from "./reviewReferences";
 import { ago, formatDateTime } from "./time";
 
@@ -397,13 +397,16 @@ function renderFiles(
         },
       })),
   });
-  const outcome = radioGroup({
-    label: t("reviewOutcome"),
-    options: eventChoices,
-    value: "COMMENT",
-    onChange: () => updateSubmit(),
-  });
-  outcome.el.classList.add("gh-review-outcome");
+  const outcome =
+    eventChoices.length > 1
+      ? radioGroup({
+          label: t("reviewOutcome"),
+          options: eventChoices,
+          value: "COMMENT",
+          onChange: () => updateSubmit(),
+        })
+      : undefined;
+  outcome?.el.classList.add("gh-review-outcome");
   const send = button({
     label: t("reviewSend"),
     variant: "primary",
@@ -433,28 +436,32 @@ function renderFiles(
   });
   templateMenu.classList.add("gh-review-template-menu");
   templateMenu.hidden = true;
-  const references = reviewReferenceControl({
-    files: () => files,
-    current: () => selected,
-    hasMore: () => more,
-    loadMore: () => loadPages(false),
-    resolve: resolveReference,
-    onInsert: (value) => summary.insert(value),
-    openNative: (picker) => summary.openReferences(picker),
-    onBusy: (busy) => {
-      insertingReference = busy;
-      updateSubmit();
-    },
-  });
+  const references = () =>
+    reviewReferencePicker({
+      files: () => files,
+      current: () => selected,
+      hasMore: () => more,
+      loadMore: () => loadPages(false),
+      resolve: resolveReference,
+      onBusy: (busy) => {
+        insertingReference = busy;
+        updateSubmit();
+      },
+    });
   const summary = richTextMarkdownEditor({
     label: t("reviewSummary"),
     placeholder: t("reviewSummaryPlaceholder"),
     hint: t("reviewSummaryHint"),
     baseUrl,
     rows: 4,
-    actions: [references.trigger, templateMenu],
+    actions: [templateMenu],
     onEscape: () => review.close(),
-    slashCommands: [referenceSlashCommand(() => references.open(true))],
+    slashCommands: [
+      referenceSlashCommand(() => {
+        if (!insertingTemplate && !insertingReference)
+          summary.openReferences(references());
+      }),
+    ],
     onInput: () => updateSubmit(),
   });
   const reviewProgress = text({ text: "", tone: "subtle", size: "xs" });
@@ -538,9 +545,8 @@ function renderFiles(
       stack(
         reviewProgress,
         reviewDrafts,
-        outcome.el,
+        outcome?.el,
         summary.el,
-        references.panel,
         templateFeedback,
         reviewFeedback,
       ),
@@ -554,7 +560,6 @@ function renderFiles(
       send,
     ],
     onClose: () => {
-      references.close();
       reviewToggle.focus();
       const draft = draftToEdit;
       if (!draft) return;
@@ -595,11 +600,10 @@ function renderFiles(
       insertingReference ||
       Boolean(lineEditor) ||
       outdated ||
-      (outcome.value !== "APPROVE" && !summary.value.trim());
+      (outcome?.value !== "APPROVE" && !summary.value.trim());
     summary.disabled = sending;
-    outcome.disabled = sending;
+    if (outcome) outcome.disabled = sending;
     templateMenu.disabled = sending || insertingTemplate;
-    references.disable(sending || insertingTemplate);
     draftCount.textContent = drafts.size
       ? t("reviewDrafts", { count: drafts.size })
       : "";
@@ -626,7 +630,7 @@ function renderFiles(
       }
       const result = await submitPullReview(api, repo, number, {
         commit_id: revision.head.sha,
-        event: outcome.value as ReviewEvent,
+        event: (outcome?.value ?? "COMMENT") as ReviewEvent,
         ...(summary.value.trim() && { body: summary.value.trim() }),
         ...(drafts.size > 0 && { comments: [...drafts.values()] }),
       });
@@ -640,7 +644,7 @@ function renderFiles(
       drafts.clear();
       summary.value = "";
       templateFeedback.replaceChildren();
-      outcome.value = "COMMENT";
+      if (outcome) outcome.value = "COMMENT";
       if (review.el.open) review.close();
       drawFile();
       status.replaceChildren(
@@ -1293,21 +1297,19 @@ function renderFiles(
                           },
                         });
                       let insertingLineReference = false;
-                      const lineReferences = reviewReferenceControl({
-                        files: () => files,
-                        current: () => file,
-                        initialLocation: { side, line: number },
-                        hasMore: () => more,
-                        loadMore: () => loadPages(false),
-                        resolve: resolveReference,
-                        onInsert: (value) => field.insert(value),
-                        openNative: (picker) => field.openReferences(picker),
-                        onDismiss: () => field.focus(),
-                        onBusy: (busy) => {
-                          insertingLineReference = busy;
-                          updateDraftControls();
-                        },
-                      });
+                      const lineReferences = () =>
+                        reviewReferencePicker({
+                          files: () => files,
+                          current: () => file,
+                          initialLocation: { side, line: number },
+                          hasMore: () => more,
+                          loadMore: () => loadPages(false),
+                          resolve: resolveReference,
+                          onBusy: (busy) => {
+                            insertingLineReference = busy;
+                            updateDraftControls();
+                          },
+                        });
                       const linkFeedback = stack();
                       linkFeedback.classList.add(
                         "gh-review-reference-feedback",
@@ -1352,9 +1354,10 @@ function renderFiles(
                         onInput: updateDraftControls,
                         onEscape: () => lineEditor?.close(true),
                         slashCommands: [
-                          referenceSlashCommand(() =>
-                            lineReferences.open(true),
-                          ),
+                          referenceSlashCommand(() => {
+                            if (!insertingLineReference)
+                              field.openReferences(lineReferences());
+                          }),
                         ],
                       });
                       updateDraftControls();
@@ -1386,16 +1389,9 @@ function renderFiles(
                         anchor: action,
                         label,
                         content: [
-                          stack(
-                            location,
-                            field.el,
-                            lineReferences.panel,
-                            linkFeedback,
-                            actions,
-                          ),
+                          stack(location, field.el, linkFeedback, actions),
                         ],
                         onClose: () => {
-                          lineReferences.close();
                           lineEditor = undefined;
                           updateSubmit();
                         },
