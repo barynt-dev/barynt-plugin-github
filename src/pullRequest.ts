@@ -22,12 +22,18 @@ import {
   withoutIssueKey,
 } from "./development";
 import { sortEntries } from "./entries";
-import { branchRuns, type WorkflowRun } from "./github";
+import { branchRuns } from "./github";
 import { t } from "./i18n";
 import { NEXT_TONE, nextText, reviews } from "./panel";
 import { prLook } from "./row";
 import { ago } from "./time";
-import { latestRuns, renderRun, runLook, runStep } from "./workflows";
+import {
+  latestRuns,
+  renderRun,
+  runLook,
+  runStep,
+  runTiming,
+} from "./workflows";
 
 // A pull request's own window (BARY-238): the card in the panel stays
 // short — stages and what's next — and "Details" opens this, as Linear
@@ -76,19 +82,6 @@ function branchLinks(repo: string, branches: (string | null)[]): HTMLElement {
   line.style.flexWrap = "wrap";
   line.style.gap = "0.375rem";
   return line;
-}
-
-/** How long a run took, or runs. */
-function runDuration(run: WorkflowRun): string {
-  if (!run.startedAt) return "";
-  const end =
-    run.status === "completed" && run.updatedAt
-      ? Date.parse(run.updatedAt)
-      : Date.now();
-  const s = Math.max(0, Math.round((end - Date.parse(run.startedAt)) / 1000));
-  return s < 60
-    ? `${s}s`
-    : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
 export async function renderPullRequest(
@@ -202,34 +195,32 @@ export async function renderPullRequest(
       slot.replaceChildren(
         runs.length
           ? list({
-              items: runs.map((run) => ({
-                title: run.name,
-                note: [
-                  run.event,
-                  runDuration(run),
-                  run.updatedAt ? ago(run.updatedAt) : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · "),
-                icon: RUN_ICON[runStep(run)],
-                ...(runStep(run) in RUN_TONE && {
-                  tone: RUN_TONE[runStep(run) as keyof typeof RUN_TONE],
-                }),
-                aside: [badge(runLook(run))],
-                // Keep pending detail renders off the list after a tab reset.
-                onClick: () => {
-                  const detail = stack();
-                  slot.replaceChildren(detail);
-                  resetWorkflows = drawList;
-                  void renderRun(
-                    api,
-                    detail,
-                    { repo: run.repo, runId: run.id, name: run.name },
-                    host,
-                    drawList,
-                  );
-                },
-              })),
+              items: runs.map((run) => {
+                const timing = runTiming(run);
+                return {
+                  title: run.name,
+                  note: [timing.when, run.event].filter(Boolean).join(" · "),
+                  meta: timing.duration,
+                  icon: RUN_ICON[runStep(run)],
+                  ...(runStep(run) in RUN_TONE && {
+                    tone: RUN_TONE[runStep(run) as keyof typeof RUN_TONE],
+                  }),
+                  aside: [badge(runLook(run))],
+                  // Keep pending detail renders off the list after a tab reset.
+                  onClick: () => {
+                    const detail = stack();
+                    slot.replaceChildren(detail);
+                    resetWorkflows = drawList;
+                    void renderRun(
+                      api,
+                      detail,
+                      { repo: run.repo, runId: run.id, name: run.name },
+                      host,
+                      drawList,
+                    );
+                  },
+                };
+              }),
             })
           : text({ text: t("noWorkflowRuns"), tone: "subtle", size: "sm" }),
       );

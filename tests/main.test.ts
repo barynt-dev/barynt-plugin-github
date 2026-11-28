@@ -206,6 +206,8 @@ describe("the GitHub plugin", () => {
       path: ".github/workflows/build.yml",
       status: "completed",
       conclusion: "success",
+      run_started_at: "2026-11-19T10:00:00Z",
+      updated_at: "2026-11-19T10:00:37Z",
     };
     const response = (data: unknown) => ({
       status: 200,
@@ -249,9 +251,18 @@ describe("the GitHub plugin", () => {
     const { unload } = await loadPlugin(GitHub, host);
     try {
       await settle();
+      const start = new Intl.DateTimeFormat("en", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(new Date(run.run_started_at));
+      expect(root.querySelector(".bui-list-note")?.textContent).toBe(
+        `Started ${start}`,
+      );
+      expect(root.querySelector(".bui-list-meta")?.textContent).toBe("37s");
       press("button.bui-list-title");
       await settle();
       expect(root.textContent).toContain("Entire run log");
+      expect(root.textContent).toContain(`Started ${start} · Duration 37s`);
       expect(host.back).toBeFunction();
 
       press('[role="tab"][data-tab="workflows"]');

@@ -1,4 +1,8 @@
-import type { ModalOptions, Plugin } from "@barynt/plugin-sdk";
+import {
+  currentLocale,
+  type ModalOptions,
+  type Plugin,
+} from "@barynt/plugin-sdk";
 import {
   badge,
   button,
@@ -105,17 +109,30 @@ export function runLook(run: WorkflowRun): {
           : { text: t("deployQueued"), tone: "neutral" };
 }
 
-/** How long a run took, or runs. */
-function runDuration(run: WorkflowRun): string {
-  if (!run.startedAt) return "";
+/** Timing for the current attempt, with its trigger time as a fallback. */
+export function runTiming(run: WorkflowRun) {
+  const start = Date.parse(run.startedAt ?? "");
+  const created = Date.parse(run.createdAt ?? "");
   const end =
-    run.status === "completed" && run.updatedAt
-      ? Date.parse(run.updatedAt)
-      : Date.now();
-  const s = Math.max(0, Math.round((end - Date.parse(run.startedAt)) / 1000));
-  return s < 60
-    ? `${s}s`
-    : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    run.status === "completed" ? Date.parse(run.updatedAt ?? "") : Date.now();
+  const hasStart = Number.isFinite(start);
+  const when = hasStart ? start : created;
+  const seconds = Math.max(0, Math.round((end - start) / 1000));
+  return {
+    when: Number.isFinite(when)
+      ? t(hasStart ? "runStartedAt" : "runTriggeredAt", {
+          date: new Intl.DateTimeFormat(currentLocale(), {
+            dateStyle: "medium",
+            timeStyle: "short",
+          }).format(when),
+        })
+      : "",
+    duration: Number.isFinite(seconds)
+      ? seconds < 60
+        ? `${seconds}s`
+        : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
+      : "",
+  };
 }
 
 /** The newest run per workflow on the issue's branches — not the ones
@@ -224,7 +241,7 @@ export async function workflowParts(
                 : run.event,
               // The branch only when the issue has more than one.
               branches.length > 1 ? run.branch : null,
-              runDuration(run),
+              runTiming(run).duration,
               run.updatedAt ? ago(run.updatedAt) : null,
             ]
               .filter(Boolean)
@@ -338,6 +355,7 @@ export async function renderRun(
   const runNumber = run.number ?? run.id;
   const runUrl =
     run.url ?? `https://github.com/${run.repo}/actions/runs/${run.id}`;
+  const timing = runTiming(run);
   const facts = [
     link({ text: `#${runNumber}`, href: runUrl }),
     run.event === "workflow_dispatch" && run.actor
@@ -345,8 +363,8 @@ export async function renderRun(
       : run.event,
     run.branch,
     run.sha?.slice(0, 7),
-    runDuration(run),
-    run.updatedAt ? ago(run.updatedAt) : null,
+    timing.when,
+    timing.duration && t("runDuration", { duration: timing.duration }),
   ].filter((fact): fact is string | HTMLElement => Boolean(fact));
   const head = stack(
     title,

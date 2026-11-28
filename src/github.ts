@@ -609,6 +609,7 @@ export interface WorkflowRun {
   actor: string | null;
   number: number | null;
   startedAt: string | null;
+  createdAt?: string | null;
   updatedAt: string | null;
   url: string | null;
   repo: string;
@@ -627,6 +628,7 @@ type RawRun = {
   triggering_actor?: { login?: string } | null;
   run_number?: number;
   run_started_at?: string | null;
+  created_at?: string | null;
   updated_at?: string | null;
   html_url?: string | null;
 };
@@ -656,6 +658,7 @@ function runOf(repo: string, r: RawRun): WorkflowRun {
     actor: r.triggering_actor?.login ?? r.actor?.login ?? null,
     number: r.run_number ?? null,
     startedAt: r.run_started_at ?? null,
+    createdAt: r.created_at ?? null,
     updatedAt: r.updated_at ?? null,
     url: r.html_url ?? null,
     repo,
