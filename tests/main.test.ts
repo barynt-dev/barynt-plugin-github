@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { createTestHost, loadPlugin } from "@barynt/plugin-sdk/testing";
 import { Window } from "happy-dom";
 import manifest from "../manifest.json";
+import type { PullRequest } from "../src/entries";
 import GitHub from "../src/main";
 
 // The plugin against the SDK's test host. Barynt reads GitHub's webhooks
@@ -65,7 +66,7 @@ describe("the GitHub plugin", () => {
   });
 
   it("draws the Development panel; Details opens the pull request's window, reviews with the person's token", async () => {
-    const pr = {
+    const pr: PullRequest = {
       kind: "pull_request",
       repo: "acme/web",
       number: 42,
@@ -79,6 +80,7 @@ describe("the GitHub plugin", () => {
       additions: 120,
       deletions: 34,
       at: "2026-11-19T10:00:00Z",
+      createdAt: "2026-11-18T10:00:00Z",
     };
     const frame = (net: () => unknown, modal?: unknown, pullRequest = pr) => {
       const root = document.createElement("div");
@@ -89,12 +91,17 @@ describe("the GitHub plugin", () => {
           context: {
             slot: { kind: "issuePanel", id: "development" },
             issueId: "i-1",
+            focus: "pull-requests",
             ...(modal ? { modal: modal as never } : {}),
           },
           handlers: {
             "issueData.list": () => ({
               "i-1": [
-                { key: "pr", value: pullRequest, updatedAt: pullRequest.at },
+                {
+                  key: "pr",
+                  value: { ...pullRequest },
+                  updatedAt: pullRequest.at,
+                },
               ],
             }),
             "net.fetch": net as never,
@@ -115,6 +122,9 @@ describe("the GitHub plugin", () => {
     // One repository: the number alone.
     expect(panel.root.textContent).toContain("#42 Keep the cookie");
     expect(panel.root.textContent).toContain("Waiting for a review");
+    const timing = panel.root.querySelector(".bui-card-desc");
+    expect(timing?.textContent).toContain("Opened");
+    expect(timing?.textContent).toContain("Open for");
     // The card stays short: Details opens the pull request's window.
     (
       panel.root.querySelector("button.bui-card-more") as unknown as {
@@ -127,14 +137,34 @@ describe("the GitHub plugin", () => {
       data: { repo: "acme/web", number: 42, tab: "overview" },
     });
 
-    for (const state of ["closed", "merged"]) {
-      const finished = frame(reviewsOk, undefined, { ...pr, state });
+    for (const state of ["closed", "merged"] as const) {
+      const older = { ...pr, state, createdAt: undefined };
+      const timingResponse = () => ({
+        status: 200,
+        headers: {},
+        text: JSON.stringify({
+          created_at: "2026-11-18T10:00:00Z",
+          [state === "merged" ? "merged_at" : "closed_at"]:
+            "2026-11-20T10:00:00Z",
+        }),
+      });
+      const finished = frame(timingResponse, undefined, older);
       const { unload } = await loadPlugin(GitHub, finished.host);
       await settle();
       const card = finished.root.querySelector<HTMLElement>(
         ".bui-card[data-clickable]",
       );
       expect(card?.textContent).toContain("#42 Keep the cookie");
+      expect(card?.querySelector(".bui-card-desc")?.textContent).toContain(
+        state === "merged" ? "2 days to merge" : "2 days to close",
+      );
+      expect(
+        finished.host.calls.some(
+          ({ method, params }) =>
+            method === "net.fetch" &&
+            (params as { url: string }).url.endsWith("/pulls/42"),
+        ),
+      ).toBe(true);
       card?.click();
       const modal = finished.host.openedModals[0];
       expect(modal).toMatchObject({

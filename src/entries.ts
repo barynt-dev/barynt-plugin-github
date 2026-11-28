@@ -16,6 +16,8 @@ export interface PullRequest {
   author: string | null;
   additions: number | null;
   deletions: number | null;
+  createdAt?: string;
+  endedAt?: string;
   at: string;
 }
 

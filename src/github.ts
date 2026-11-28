@@ -40,6 +40,21 @@ async function github<T>(
   return { status: res.status, data };
 }
 
+/** Reads timestamps for pull requests stored before webhook timing was saved. */
+export async function pullRequestTiming(
+  api: Api,
+  repo: string,
+  number: number,
+) {
+  const result = await github<{
+    created_at?: string;
+    closed_at?: string | null;
+    merged_at?: string | null;
+  }>(api, `/repos/${repo}/pulls/${number}`).catch(() => null);
+  if (result?.status !== 200 || !result.data) return null;
+  return result.data;
+}
+
 /** The project's settings for branches, defaults filled in. */
 export async function branchSettings(api: Api) {
   const s = await api.settings.get();

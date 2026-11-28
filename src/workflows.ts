@@ -1,8 +1,4 @@
-import {
-  currentLocale,
-  type ModalOptions,
-  type Plugin,
-} from "@barynt/plugin-sdk";
+import { type ModalOptions, type Plugin } from "@barynt/plugin-sdk";
 import {
   badge,
   button,
@@ -45,7 +41,7 @@ import {
 } from "./github";
 import { t } from "./i18n";
 import type { WorkflowSetting } from "./stages";
-import { ago } from "./time";
+import { ago, formatDateTime } from "./time";
 
 // The issue's workflows (BARY-238): the GitHub Actions runs on its
 // branches that aren't a deployment — the newest per workflow, folded to
@@ -121,10 +117,7 @@ export function runTiming(run: WorkflowRun) {
   return {
     when: Number.isFinite(when)
       ? t(hasStart ? "runStartedAt" : "runTriggeredAt", {
-          date: new Intl.DateTimeFormat(currentLocale(), {
-            dateStyle: "medium",
-            timeStyle: "short",
-          }).format(when),
+          date: formatDateTime(when),
         })
       : "",
     duration: Number.isFinite(seconds)

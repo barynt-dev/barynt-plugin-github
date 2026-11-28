@@ -36,11 +36,16 @@ import {
   withoutIssueKey,
 } from "./development";
 import type { PullRequest } from "./entries";
-import { branchSettings, canReach, proposedName } from "./github";
+import {
+  branchSettings,
+  canReach,
+  proposedName,
+  pullRequestTiming,
+} from "./github";
 import { t } from "./i18n";
 import type { PullRequestTab } from "./pullRequest";
 import { prLook } from "./row";
-import { ago } from "./time";
+import { ago, pullRequestTimingText } from "./time";
 import { workflowParts } from "./workflows";
 
 // The "Development" panel in an issue's sidebar (BARY-229): its branch,
@@ -150,6 +155,7 @@ function pullRequestCard(
   pr: PullRequest,
   steps: { label: string; state: StepState }[],
   withRepo: boolean,
+  description: HTMLElement,
   openModal: (options: ModalOptions) => void,
 ): HTMLElement {
   const open = pr.state === "open" || pr.state === "draft";
@@ -162,6 +168,7 @@ function pullRequestCard(
     pr.url && next.kind === "checksFailed" ? `${pr.url}/checks` : pr.url;
   return card({
     title,
+    description,
     compact: true,
     ...(pr.url && {
       actions: [
@@ -249,6 +256,7 @@ const PRS_SHOWN = 2;
 function moreBox(
   label: string,
   groups: { title: string; items: HTMLElement[]; dim?: boolean }[],
+  onOpen?: () => void,
 ): HTMLElement {
   const filled = groups.filter((g) => g.items.length > 0);
   const rest = filled.flatMap((g) => {
@@ -273,6 +281,7 @@ function moreBox(
         onClick: () => show(!open),
       }),
     );
+    if (open) onOpen?.();
   };
   show(false);
   return box;
@@ -542,8 +551,39 @@ export async function renderDevelopment(
   const donePrs = dev.pullRequests.filter((p) => !isActive(p));
   // The repository only where there's more than one.
   const withRepo = new Set(dev.pullRequests.map((p) => p.pr.repo)).size > 1;
+  const descriptions = new Map<PullRequest, HTMLElement>();
+  const describe = (pr: PullRequest) => {
+    const description = text({ text: pullRequestTimingText(pr) });
+    description.hidden = !description.textContent;
+    descriptions.set(pr, description);
+    return description;
+  };
+  const requested = new Set<PullRequest>();
+  const loadTiming = (prs: typeof dev.pullRequests) => {
+    for (const { pr } of prs) {
+      if (
+        requested.has(pr) ||
+        (pr.createdAt && (isActive({ pr }) || pr.endedAt))
+      )
+        continue;
+      requested.add(pr);
+      void pullRequestTiming(api, pr.repo, pr.number).then((times) => {
+        const description = descriptions.get(pr);
+        if (!description || !times) return;
+        description.textContent = pullRequestTimingText({
+          ...pr,
+          createdAt: pr.createdAt ?? times.created_at,
+          endedAt:
+            pr.endedAt ??
+            (pr.state === "merged" ? times.merged_at : times.closed_at) ??
+            undefined,
+        });
+        description.hidden = !description.textContent;
+      });
+    }
+  };
   const prCard = ({ pr, steps }: (typeof dev.pullRequests)[number]) =>
-    pullRequestCard(pr, steps, withRepo, openModal);
+    pullRequestCard(pr, steps, withRepo, describe(pr), openModal);
   // Keep finished pull requests compact and open the same detail window.
   const doneList = (prs: typeof dev.pullRequests): HTMLElement[] =>
     prs.map(({ pr }) => {
@@ -551,6 +591,7 @@ export async function renderDevelopment(
       return card({
         title: `${withRepo ? pr.repo : ""}#${pr.number} ${withoutIssueKey(pr.title)}`,
         compact: true,
+        description: describe(pr),
         onClick: () => openPullRequestWindow(pr, "overview", openModal),
         actions: [
           badge({ text: look.text, tone: look.tone }),
@@ -577,19 +618,24 @@ export async function renderDevelopment(
     ...shown.filter(isActive).map(prCard),
     ...doneList(shownDone),
   ];
-  const morePrs = dev.pullRequests.length - shown.length;
+  const remaining = dev.pullRequests.filter((p) => !shown.includes(p));
+  const morePrs = remaining.length;
   if (morePrs > 0)
     prParts.push(
-      moreBox(t("morePullRequests", { count: morePrs }), [
-        {
-          title: t("activePullRequests"),
-          items: activePrs.filter((p) => !shown.includes(p)).map(prCard),
-        },
-        {
-          title: t("finishedPullRequests"),
-          items: doneList(donePrs.filter((p) => !shown.includes(p))),
-        },
-      ]),
+      moreBox(
+        t("morePullRequests", { count: morePrs }),
+        [
+          {
+            title: t("activePullRequests"),
+            items: remaining.filter(isActive).map(prCard),
+          },
+          {
+            title: t("finishedPullRequests"),
+            items: doneList(remaining.filter((p) => !isActive(p))),
+          },
+        ],
+        () => loadTiming(remaining),
+      ),
     );
   parts.push(
     sectionHeader({
@@ -611,6 +657,7 @@ export async function renderDevelopment(
         content: prParts,
         open: prOpen,
         onToggle: (open) => {
+          if (open) loadTiming(shown);
           void api.storage.personal.set(FOLD_PR, open).catch(() => {});
         },
       },
@@ -719,4 +766,5 @@ export async function renderDevelopment(
   panel.style.padding = "0.25rem 0 0.5rem";
   panel.style.gap = "0.625rem";
   el.replaceChildren(panel);
+  if (prOpen) loadTiming(shown);
 }
