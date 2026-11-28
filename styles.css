@@ -186,6 +186,7 @@
 }
 
 .gh-review .gh-review-file-options {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 0;
@@ -193,14 +194,32 @@
   border-radius: var(--barynt-radius-sm);
   background: var(--barynt-color-surface-raised);
 }
+.gh-review-file-options::before {
+  position: absolute;
+  inset-block: var(--barynt-space-1);
+  inset-inline-start: 50%;
+  width: 1px;
+  background: var(--barynt-color-border);
+  pointer-events: none;
+  content: "";
+}
 .gh-review .gh-review-file-options .bui-menu-trigger {
   width: 100%;
   padding-inline: var(--barynt-space-2);
   border: 0;
+  border-radius: 0;
   background: transparent;
 }
-.gh-review .gh-review-file-options .bui-menu-trigger + .bui-menu-trigger {
-  border-inline-start: 1px solid var(--barynt-color-border);
+.gh-review .gh-review-file-options .bui-menu-trigger:first-child {
+  border-start-start-radius: var(--barynt-radius-sm);
+  border-end-start-radius: var(--barynt-radius-sm);
+}
+.gh-review .gh-review-file-options .bui-menu-trigger:last-of-type {
+  border-start-end-radius: var(--barynt-radius-sm);
+  border-end-end-radius: var(--barynt-radius-sm);
+}
+.gh-review .gh-review-file-options .bui-menu-trigger:focus-visible {
+  outline-offset: -2px;
 }
 .gh-review .gh-review-file-options .bui-menu-trigger:hover {
   background: var(--barynt-color-surface-hovered);
@@ -213,7 +232,6 @@
 .gh-review-search-actions[hidden] {
   display: none;
 }
-.gh-review .gh-review-sidebar > .bui-text,
 .gh-review-progress {
   padding-inline: var(--barynt-space-1);
 }
@@ -278,14 +296,17 @@
   display: none;
 }
 @media (max-width: 44rem) {
-  .gh-review .gh-review-file-count,
+  .gh-review .gh-review-progress-count,
   .gh-review .gh-review-file-browser[data-collapsed] {
     display: none;
   }
   .gh-review .gh-review-mobile-files {
     display: inline-flex;
+    width: 100%;
     justify-content: flex-start;
-    padding-inline: var(--barynt-space-1);
+    padding-inline: 0;
+    font-weight: var(--barynt-font-weight-medium);
+    color: var(--barynt-color-text-subtle);
   }
   .gh-review-mobile-files[aria-expanded="true"] .bui-icon {
     rotate: 90deg;

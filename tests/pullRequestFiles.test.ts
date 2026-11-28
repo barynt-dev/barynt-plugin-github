@@ -180,7 +180,10 @@ it("parses old and new line numbers across hunks and keeps the no-newline marker
 it("shows split diffs, filters files and sends inline drafts with a personal review", async () => {
   const { root, byText, writes, submitted } = view();
   await settle();
-  expect(root.textContent).toContain("2 changed files");
+  expect(root.querySelector(".gh-review-progress-count")?.textContent).toBe(
+    "0 of 2 viewed",
+  );
+  expect(root.textContent).not.toContain("2 changed files");
   expect(
     root
       .querySelector(".bui-split-pane .bui-code-diff")

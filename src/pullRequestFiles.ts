@@ -173,6 +173,21 @@ function renderFiles(
   const progressBox = stack();
   progressBox.classList.add("gh-review-progress");
   const viewCount = text({ text: "", tone: "subtle", size: "xs" });
+  viewCount.classList.add("gh-review-progress-count");
+  const mobileCaption = document.createElement("span");
+  const mobileFiles = button({
+    label: "",
+    icon: "chevron-right",
+    size: "sm",
+    variant: "ghost",
+    onClick: () =>
+      setFileBrowser(mobileFiles.getAttribute("aria-expanded") !== "true"),
+  });
+  mobileFiles.classList.add("gh-review-mobile-files");
+  mobileFiles.append(mobileCaption);
+  mobileFiles.setAttribute("aria-controls", "gh-review-file-browser");
+  const progressTrack = document.createElement("div");
+  progressBox.append(viewCount, mobileFiles, progressTrack);
   const filePosition = text({ text: "", tone: "subtle", size: "xs" });
   filePosition.setAttribute("aria-live", "polite");
   const previousFile = button({
@@ -568,6 +583,8 @@ function renderFiles(
     const count = Math.min(viewed.size, total);
     const caption = t("reviewViewedCount", { count, total });
     viewCount.textContent = caption;
+    mobileCaption.textContent = caption;
+    mobileFiles.setAttribute("aria-label", `${t("reviewFiles")}, ${caption}`);
     const meter = progressBar({
       value: count,
       max: total,
@@ -576,7 +593,7 @@ function renderFiles(
     meter
       .querySelector('[role="progressbar"]')
       ?.setAttribute("aria-label", caption);
-    progressBox.replaceChildren(viewCount, meter);
+    progressTrack.replaceChildren(meter);
     viewedControl.value = Boolean(selected && viewed.has(selected.filename));
     viewedControl.disabled = !selected || outdated;
   }
@@ -1221,30 +1238,12 @@ function renderFiles(
   const fileBrowser = stack(fileOptions, folderRoot, list);
   fileBrowser.classList.add("gh-review-file-browser");
   fileBrowser.id = "gh-review-file-browser";
-  const fileCount = t("reviewFileCount", { count: revision.changed_files });
-  const mobileFiles = button({
-    label: fileCount,
-    icon: "chevron-right",
-    size: "sm",
-    variant: "ghost",
-    onClick: () =>
-      setFileBrowser(mobileFiles.getAttribute("aria-expanded") !== "true"),
-  });
-  mobileFiles.classList.add("gh-review-mobile-files");
-  mobileFiles.setAttribute("aria-controls", fileBrowser.id);
   function setFileBrowser(open: boolean) {
     mobileFiles.setAttribute("aria-expanded", String(open));
     fileBrowser.toggleAttribute("data-collapsed", !open);
   }
   setFileBrowser(false);
-  const desktopFileCount = text({ text: fileCount, weight: "semibold" });
-  desktopFileCount.classList.add("gh-review-file-count");
-  const sidebar = stack(
-    desktopFileCount,
-    mobileFiles,
-    progressBox,
-    fileBrowser,
-  );
+  const sidebar = stack(progressBox, fileBrowser);
   sidebar.classList.add("gh-review-sidebar");
   const columns = splitPane({ sidebar, content: detail });
   return stack(
