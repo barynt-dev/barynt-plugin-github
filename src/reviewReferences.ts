@@ -34,7 +34,8 @@ export function fileReference(
     title +=
       lines.from === lines.to ? `:${lines.from}` : `:${lines.from}–${lines.to}`;
   }
-  return `[${title.replace(/[\\[\]`*_]/g, "\\$&")}](<${url.href}>)`;
+  const href = url.href.replaceAll("(", "%28").replaceAll(")", "%29");
+  return `[${title.replace(/[\\[\]`*_]/g, "\\$&")}](${href})`;
 }
 
 function parseLines(text: string): LineRange | undefined | null {

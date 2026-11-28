@@ -15,7 +15,6 @@ import {
   icon,
   link,
   markdown,
-  markdownEditor,
   menuButton,
   navigationGroup,
   notice,
@@ -24,6 +23,7 @@ import {
   popover,
   progressBar,
   radioGroup,
+  richTextMarkdownEditor,
   row,
   skeleton,
   splitPane,
@@ -436,13 +436,14 @@ function renderFiles(
       updateSubmit();
     },
   });
-  const summary = markdownEditor({
+  const summary = richTextMarkdownEditor({
     label: t("reviewSummary"),
     placeholder: t("reviewSummaryPlaceholder"),
     hint: t("reviewSummaryHint"),
     baseUrl,
     rows: 4,
     actions: [references.trigger, templateMenu],
+    onEscape: () => review.close(),
     onInput: () => updateSubmit(),
   });
   const reviewProgress = text({ text: "", tone: "subtle", size: "xs" });
@@ -563,6 +564,7 @@ function renderFiles(
       if (review.el.open) return;
       showReviewContext();
       review.open();
+      summary.show();
       void loadTemplates();
       if (!summary.disabled) summary.focus();
     },
@@ -1251,10 +1253,7 @@ function renderFiles(
                                 ? `**${prefix}:** ${body}`
                                 : body;
                               updateDraftControls();
-                              field.select(
-                                field.value.length,
-                                field.value.length,
-                              );
+                              field.focusEnd();
                             },
                           })),
                       });
@@ -1277,7 +1276,7 @@ function renderFiles(
                             const edit = codeSuggestion(field.value, line.text);
                             field.value = edit.body;
                             updateDraftControls();
-                            field.select(edit.from, edit.to);
+                            field.focusCode("suggestion", [edit.from, edit.to]);
                           },
                         });
                       const linkFeedback = stack();
@@ -1312,7 +1311,7 @@ function renderFiles(
                           }
                         },
                       });
-                      const field = markdownEditor({
+                      const field = richTextMarkdownEditor({
                         label,
                         hideLabel: true,
                         placeholder: t("reviewLinePlaceholder"),
@@ -1322,6 +1321,7 @@ function renderFiles(
                         formatting: "compact",
                         actions: [tagMenu, suggestion, linkLine],
                         onInput: updateDraftControls,
+                        onEscape: () => lineEditor?.close(true),
                       });
                       updateDraftControls();
                       const location = row(

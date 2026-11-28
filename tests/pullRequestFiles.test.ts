@@ -663,7 +663,7 @@ it("formats review text and links a renamed file's previous Markdown lines", asy
   await settle();
   const href =
     "https://github.com/acme/web/blob/merge-base/docs/notes/setup.md?plain=1#L12-L18";
-  expect(area.value).toBe(`**Check** [docs/notes/setup.md:12–18](<${href}>)`);
+  expect(area.value).toBe(`**Check** [docs/notes/setup.md:12–18](${href})`);
   byText("Preview", review)?.click();
   expect(review.querySelector(".bui-markdown a")?.getAttribute("href")).toBe(
     href,
